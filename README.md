@@ -40,6 +40,12 @@ bash "$adapter/studio.sh"
 
 Open [Behavior Studio](http://127.0.0.1:8765/) and try **Stand** followed by **Excited**. The duck settles for a second, then runs Happy Hop for 2.1 seconds. This simulator lacks the model's one-step action delay, so expect several small hops. **Neutral** stops a walk immediately and waits for a committed hop to finish. Use **Sit** to rest. Ctrl+C stops the local session. Set `DUCK_SIM_VIEWER=1` for the additional native window. Use the default single-duck configuration and backlash scene. The embedded view is a reconstruction using the simulated trunk pose and actuator angles, with passive joint play omitted.
 
+### Talk to the duck
+
+Set `OPENAI_API_KEY` in the controller environment or its local `.env` file. From the controller checkout run `DUCK_SIM_SCENE=apartment bash "$adapter/studio.sh" companion`. Open [Studio](http://127.0.0.1:8765/) on the laptop. Click **Start talking**, allow mic access and wait for **Listening**. Ask “Can you cheer for me?” or “Show me a little hop.” **Stop talking** ends the conversation and releases the microphone. The viewer sound switch independently enables expression calls.
+
+The companion profile adds the laptop provider on loopback port 8767. It accepts one tab from Studio on port 8765 and streams 24 kHz mono audio in both directions. The controller connects to OpenAI only during a conversation. API charges may apply. If using SSH, forward ports 8765, 8766 and 8767 to the laptop with matching local port numbers. For separate processes, pair `microduck_adapter serve --config companion` with `behaviors serve microduck/companion`.
+
 ### Scene and telemetry
 
 Run `DUCK_SIM_SCENE=apartment bash "$adapter/studio.sh"` from the controller checkout to use the furnished world. Leave the variable unset for the flat training floor. The launcher checks the SHA-256 of [Pollen's archived layout](https://github.com/pollen-robotics/microduck_rl/blob/96a6d9b4b4947d7d96ab5957dfef2029bbb77a73/src/mjlab_microduck/robot/microduck/apartment.xml) before creating a combined XML in the adapter cache. It uses the current backlash robot and keyframes, replaces the flat ground with the apartment floors and excludes movable props that the body socket cannot report.
@@ -48,7 +54,7 @@ The viewer can follow the duck, show a floor plan, reconstruct an upright head v
 
 ### Expressions and sound
 
-Choose **Sound off** in the viewer to turn on browser playback. Try **Curious**, **Laugh** and **Cheer**. The viewer plays the WAV that `robotd` generated for this duck, starting at the current point in the animation. Leave browser playback off if the simulator is already audible through the system speakers. The switch controls only the viewer. No microphone or speech service is used.
+Choose **Sound off** in the viewer to turn on browser playback. Try **Curious**, **Laugh** and **Cheer**. The viewer plays the WAV that `robotd` generated for this duck, starting at the current point in the animation. Leave browser playback off if the simulator is already audible through the system speakers. The switch controls only the viewer. The default sim profile uses no microphone or speech service.
 
 All 13 [Pollen expressions](https://github.com/pollen-robotics/microduck/tree/main/robotd/emotions) claim the head, legs and voice together. **Cheer** uses Pollen's `excited` timeline. **Devastated** ends seated. Expression timing follows the final keyframe in the pinned release because the state stream only reports the underlying balance policy.
 
@@ -70,4 +76,5 @@ From here, run `.venv/bin/python -m unittest discover -s tests`. To refresh the 
 
 ```bash
 .venv/bin/python -m microduck_adapter check --output "$controller/profiles/microduck/sim.manifest.json"
+.venv/bin/python -m microduck_adapter check --config companion --output "$controller/profiles/microduck/companion.manifest.json"
 ```
