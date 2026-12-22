@@ -11,6 +11,11 @@ if [[ ! -f profiles/microduck/sim.yaml || ! -x .venv/bin/behaviors || ! -x "$ada
     exit 1
 fi
 
+if [[ "${DUCK_SIM_SCENE:-}" == apartment ]]; then
+    DUCK_SIM_SCENE=$("$adapter/.venv/bin/python" -m microduck_adapter.scene)
+    export DUCK_SIM_SCENE
+fi
+
 # duck-sim up replaces a running simulation. Refuse to take over another session.
 .venv/bin/python - <<'PY'
 import socket
@@ -34,7 +39,7 @@ trap cleanup EXIT
 "$sim" up
 "$adapter/.venv/bin/python" -m microduck_adapter serve &
 bridge=$!
-for attempt in {1..400}; do
+for attempt in {1..1500}; do
     kill -0 "$bridge" 2>/dev/null || exit 1
     if .venv/bin/python -c 'import socket; socket.create_connection(("127.0.0.1", 8764), .2).close()' 2>/dev/null; then
         .venv/bin/behaviors serve microduck/sim

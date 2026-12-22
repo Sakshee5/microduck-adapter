@@ -5,33 +5,36 @@ from threading import Lock
 
 from behavior_adapter import schemas
 
+from .expressions import EXPRESSIONS, Voice
 from .ipc import connect
+from .skills import SKILLS
 from .motion import POSTURES, WALK, Motion, claims
 
-NAMES = ("walk", *POSTURES, "excited")
+NAMES = ("walk", *POSTURES, *SKILLS, *EXPRESSIONS)
 
 
 class Session:
     # Only explicit controller polling should refresh movement intents.
     background_poll = False
 
-    def __init__(self, robot):
-        self.robot = robot
+    def __init__(self, current, voice):
+        self.voice = voice
+        self.current = current
         self.active = None
         self.closed = False
 
     def latest(self, stream):
         if self.closed or stream != "duck.state":
             raise ValueError("Inactive session or unknown stream")
-        stamp, state = self.robot.latest()
+        stamp, state = self.current().latest()
         return stamp, {key: state[key] for key in ("policy", "move", "head", "safety", "odom", "loop")}
 
     def start(self, name, arguments):
         if self.closed or name not in NAMES:
             raise ValueError("Inactive session or unknown operation")
-        if self.active and self.active.status == "running":
+        if self.voice.current() or (self.active and self.active.status == "running"):
             raise RuntimeError("Microduck output busy")
-        self.active = Motion(self.robot, name, arguments)
+        self.active = Motion(self.current(), name, arguments, voice=self.voice)
         return self.active
 
 
@@ -40,6 +43,7 @@ class DuckProvider:
         self.viewer_port = viewer_port
         self.connection = connection
         self.lock = Lock()
+        self.voice = Voice()
 
     def describe(self):
         operations = {
@@ -49,8 +53,9 @@ class DuckProvider:
         operations["walk"].update(input="walk.v1", parameters=WALK)
         description = {
             "version": 1, "robot_id": "microduck", "provider": "duck",
-            "resources": ["duck.head", "duck.legs", "duck.state"],
+            "resources": ["duck.head", "duck.legs", "duck.voice", "duck.state"],
             "streams": {"duck.state": {"output": "microduck-state.v1", "role": "state",
+                                       "required_for_actions": True,
                                        "claims": {"duck.state": "read"}}},
             "operations": operations,
         }
@@ -67,8 +72,8 @@ class DuckProvider:
         if not self.lock.acquire(blocking=False):
             raise RuntimeError("Microduck already open")
         try:
-            with self.connection() as robot:
-                session = Session(robot)
+            with self.connection() as current:
+                session = Session(current, self.voice)
                 try:
                     yield session
                 finally:

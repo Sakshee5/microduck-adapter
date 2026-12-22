@@ -1,6 +1,7 @@
 """Local simulator JSON-RPC. Only robotd commands the motors."""
 
 import json
+import logging
 import socket
 from contextlib import contextmanager
 from pathlib import Path
@@ -40,44 +41,87 @@ class Robot:
         self.commands = commands
         self.sample = None
         self.failure = None
-        self.ready = Event()
-        self.closed = Event()
 
-    def receive(self, stream):
-        try:
-            while not self.closed.is_set():
-                frame = json.loads(stream.readline())
-                if frame["method"] == "robot.state":
-                    self.sample = monotonic(), frame["params"]
-                    self.ready.set()
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            self.failure = exc
-            self.ready.set()
+    def receive(self, stream, closed, publish):
+        while not closed.is_set():
+            line = stream.readline()
+            if not line:
+                raise ConnectionError("robotd closed the state socket")
+            frame = json.loads(line)
+            if frame["method"] == "robot.state":
+                self.sample = monotonic(), frame["params"]
+                publish(self)
 
     def latest(self):
         if self.failure:
-            raise RuntimeError("Lost Microduck state stream") from self.failure
+            raise RuntimeError(f"Lost Microduck state stream ({self.failure}). Reconnecting") from self.failure
         if self.sample is None or monotonic() - self.sample[0] > 0.5:
             raise RuntimeError("Stale Microduck state")
         return self.sample
 
     def command(self, method, **params):
-        send(self.commands, "robot." + method, params, notify=method in ("head", "move"))
+        if self.failure:
+            raise RuntimeError("Microduck connection changed during motion")
+        try:
+            send(self.commands, "robot." + method, params, notify=method in ("head", "move"))
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            self.failure = exc
+            raise
+
+
+class Subscription:
+    """Publish fresh sessions. A motion stays bound to the sockets it started on."""
+
+    def __init__(self):
+        self.ready = Event()
+        self.closed = Event()
+        self.robot = None
+        self.error = None
+
+    def publish(self, robot):
+        if robot.failure:
+            raise robot.failure
+        if robot is not self.robot:
+            self.robot = robot
+            self.ready.set()
+
+    def current(self):
+        if self.robot is None:
+            raise RuntimeError(f"No Microduck state received: {self.error or 'timeout'}")
+        return self.robot
+
+    def run(self):
+        delay = 0.1
+        while not self.closed.is_set():
+            robot = None
+            try:
+                with channel(SIM_SOCKET) as states, channel(SIM_SOCKET) as commands:
+                    info = send(states, "robot.subscribe", {"hz": 50})
+                    if not info.get("walk") or not info.get("sitstand"):
+                        raise RuntimeError("Microduck needs walking and sitting policies")
+                    robot = Robot(commands)
+                    robot.receive(states, self.closed, self.publish)
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+                if robot is not None:
+                    robot.failure = exc
+                    if robot.sample:
+                        delay = 0.1
+                self.error = exc
+                if not self.closed.is_set():
+                    logging.warning("Microduck state disconnected (%s). Retrying in %.1fs", exc, delay)
+                    self.closed.wait(delay)
+                    delay = min(2, delay * 2)
 
 
 @contextmanager
 def connect():
-    with channel(SIM_SOCKET) as states, channel(SIM_SOCKET) as commands:
-        info = send(states, "robot.subscribe", {"hz": 50})
-        if not info.get("walk") or not info.get("sitstand"):
-            raise RuntimeError("Microduck needs walking and sitting policies")
-        robot = Robot(commands)
-        reader = Thread(target=robot.receive, args=(states,), daemon=True)
-        reader.start()
-        try:
-            robot.ready.wait(1)
-            robot.latest()
-            yield robot
-        finally:
-            robot.closed.set()
-            reader.join()
+    subscription = Subscription()
+    reader = Thread(target=subscription.run, daemon=True)
+    reader.start()
+    try:
+        subscription.ready.wait(2)
+        subscription.current().latest()
+        yield subscription.current
+    finally:
+        subscription.closed.set()
+        reader.join()

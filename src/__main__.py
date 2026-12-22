@@ -24,14 +24,15 @@ def main():
     if args.command == "check":
         write_manifest(args.output, "microduck", "sim", [DuckProvider()])
         return
-    from .hop import prepare
+    from .skills import prepare
     from .viewer import viewer
 
     prepare()
 
     port = None if args.no_viewer else args.viewer_port
-    with SimulatorServer("microduck", [DuckProvider(port)], port=args.port, config="sim") as server, \
-            (viewer(port) if port else nullcontext()):
+    provider = DuckProvider(port)
+    with SimulatorServer("microduck", [provider], port=args.port, config="sim") as server, \
+            (viewer(port, provider.voice) if port else nullcontext()):
         print(f"READY microduck/sim on {server.server_address}", flush=True)
         server.serve_forever()
 
