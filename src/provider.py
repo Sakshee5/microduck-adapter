@@ -78,7 +78,9 @@ class DuckProvider:
                     yield session
                 finally:
                     session.closed = True
-                    if session.active:
+                    # Disconnect cannot undo a dispatched timeline. The next session
+                    # still checks the shared voice window and the live policy.
+                    if session.active and not session.active.committed:
                         session.active.cancel()
         finally:
             self.lock.release()

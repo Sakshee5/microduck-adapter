@@ -64,7 +64,7 @@ All 13 [Pollen expressions](https://github.com/pollen-robotics/microduck/tree/ma
 
 Use the default legged scene. The walking policy supplies standing and recovery. The other stock skills are Sit, Stand, Ground Pick and both kicks. The community policies are [Happy Hop](https://huggingface.co/joanfox/microduck-happy-hop), [Flamingo](https://huggingface.co/RemiFabre/microduck-flamingo-cycle), [Mad Spin](https://huggingface.co/bluepanda/mad-spin), [Moonwalk](https://huggingface.co/fffiloni/microduck-moonwalk-backward-55e6af), [Polite Bow](https://huggingface.co/fffiloni/microduck-polite-bow-b1d864) and [Running](https://huggingface.co/zhoumiaosen/microduck-running). Running uses a short reduced-scale burst because longer, faster trials fell in this scene. Spins and runs can drift.
 
-Skills start with a second of zero commands. The adapter waits for the skill, any braking or lowering phase and the return to the walking policy. Cancelling a committed action cannot cut short a native timeline. For longer actions the cancellation receipt can precede the end of playback. Wait for the duck to settle before the next request.
+Skills start with a second of zero commands. The adapter waits for the skill, any braking or lowering phase and the return to the walking policy. Stopping a walk or cancelling a trick during preparation is immediate. Once a native timeline, posture transition or skill starts, the adapter reports `committed`. The controller keeps the run in finalization and holds its claims until the duck settles.
 
 ### Separate processes
 

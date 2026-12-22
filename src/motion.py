@@ -1,7 +1,7 @@
 """Bounded motion commands. robotd owns balance and executes the pretrained policies."""
 
 from contextlib import suppress
-from time import monotonic, sleep
+from time import monotonic
 
 from behavior_adapter import schemas
 
@@ -154,21 +154,19 @@ class Motion:
         if self.name == "walk" or self.skill:
             self.robot.command("stop")
 
+    @property
+    def committed(self):
+        # A native timeline, seat transition or dispatched policy cannot be preempted.
+        return self.status == "running" and (
+            self.name in EXPRESSIONS or self.name in POSTURES and self.changed or self.skill_sent is not None
+        )
+
     def cancel(self):
         if self.status != "running":
             return
-        if self.name in POSTURES or (self.skill_sent is not None and self.duration <= 2.1):
-            # Short committed moves can settle inside the SDK's three-second RPC deadline.
-            # Longer moves keep the simulator busy via its live policy or the voice window.
-            deadline = monotonic() + 2.5
-            while self.status == "running":
-                self.advance()
-                if self.status == "running":
-                    if monotonic() > deadline:
-                        raise RuntimeError("Microduck motion did not settle")
-                    sleep(0.02)
-        else:
-            self.release()
+        if self.committed:
+            raise RuntimeError("Motion committed. Poll until the duck settles before releasing outputs.")
+        self.release()
         self.status = "cancelled"
 
     def poll(self):
@@ -181,4 +179,7 @@ class Motion:
                 with suppress(OSError, RuntimeError, ValueError):
                     self.release()
                 raise
-        return {"status": self.status, "result": {"action": self.name, "duration_s": self.elapsed}}
+        state = {"status": self.status, "result": {"action": self.name, "duration_s": self.elapsed}}
+        if self.committed:
+            state["committed"] = True
+        return state

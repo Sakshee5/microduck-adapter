@@ -74,11 +74,14 @@ class PlaybackTests(unittest.TestCase):
 
     def test_cancel_after_committed_posture_does_not_reverse_it(self):
         sit = self.start("sit")
+        self.assertTrue(sit.poll()["committed"])
+        with self.assertRaisesRegex(RuntimeError, "committed"):
+            sit.cancel()
         self.now = 2.3
         self.state["policy"] = "sit"
+        self.assertEqual(sit.poll()["status"], "completed")
         sit.cancel()
-        sit.cancel()
-        self.assertEqual(sit.poll()["status"], "cancelled")
+        self.assertEqual(sit.poll()["status"], "completed")
         self.assertEqual(self.robot.command.mock_calls.count(call("do", skill="sit_toggle")), 1)
 
     def test_stalled_posture_times_out(self):
@@ -131,11 +134,14 @@ class PlaybackTests(unittest.TestCase):
         self.assertNotIn(call("do", skill="happy-hop"), self.robot.command.mock_calls)
         motion = self.start("excited")
         self.now = 1
-        motion.poll()
-        self.robot.latest.side_effect = [(0, {**self.state, "policy": "happy-hop"}), (1, self.state)]
+        self.assertTrue(motion.poll()["committed"])
+        with self.assertRaisesRegex(RuntimeError, "committed"):
+            motion.cancel()
+        self.state["policy"] = "happy-hop"
+        self.assertTrue(motion.poll()["committed"])
         self.now += 2.3
-        motion.cancel()
-        self.assertEqual(motion.status, "cancelled")
+        self.state["policy"] = "walk"
+        self.assertEqual(motion.poll()["status"], "completed")
         self.assertEqual(self.robot.command.mock_calls.count(call("do", skill="happy-hop")), 1)
 
     def test_skill_keeps_legs_until_unwind_finishes(self):
@@ -146,7 +152,7 @@ class PlaybackTests(unittest.TestCase):
                 motion.poll()
                 self.robot.command.assert_called_with("do", skill=skill)
                 self.state["policy"] = skill
-                self.assertEqual(motion.poll()["status"], "running")
+                self.assertTrue(motion.poll()["committed"])
                 self.now += duration
                 if name in skills.MODELS and skills.MODELS[name].unwind:
                     self.state["policy"] += ":unwind"
@@ -165,7 +171,7 @@ class PlaybackTests(unittest.TestCase):
                 if name == "devastated":
                     self.state["policy"] = "sit"
                 self.now += duration
-                self.assertEqual(motion.poll()["status"], "running")
+                self.assertTrue(motion.poll()["committed"])
                 self.now += 0.2
                 self.assertEqual(motion.poll()["status"], "completed")
 
@@ -181,7 +187,9 @@ class PlaybackTests(unittest.TestCase):
         with self.provider.open() as session:
             motion = session.start("cheer", {})
             self.robot.command.assert_called_with("do", skill="excited")
-            motion.cancel()
+            self.assertTrue(motion.poll()["committed"])
+            with self.assertRaisesRegex(RuntimeError, "committed"):
+                motion.cancel()
         with self.provider.open() as session:
             clock.return_value = 2
             self.assertEqual(self.provider.voice.current(), ("cheer", 1, 1))
