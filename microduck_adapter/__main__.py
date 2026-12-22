@@ -1,0 +1,40 @@
+"""Run from the adapter checkout with python -m microduck_adapter."""
+
+import argparse
+from contextlib import nullcontext
+
+from behavior_adapter import RobotServer, write_manifest
+
+from .provider import DuckProvider
+
+
+class SimulatorServer(RobotServer):
+    # A fast relaunch can leave the previous controller connection in TIME_WAIT.
+    allow_reuse_address = True
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("serve", "check"))
+    parser.add_argument("--port", type=int, default=8764)
+    parser.add_argument("--viewer-port", type=int, default=8766)
+    parser.add_argument("--no-viewer", action="store_true")
+    parser.add_argument("--output", help="Manifest file for check")
+    args = parser.parse_args()
+    if args.command == "check":
+        write_manifest(args.output, "microduck", "sim", [DuckProvider()])
+        return
+    from .viewer import viewer
+
+    port = None if args.no_viewer else args.viewer_port
+    with SimulatorServer("microduck", [DuckProvider(port)], port=args.port, config="sim") as server, \
+            (viewer(port) if port else nullcontext()):
+        print(f"READY microduck/sim on {server.server_address}", flush=True)
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass
