@@ -3,11 +3,16 @@
 import json
 import unittest
 from contextlib import nullcontext
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import monotonic
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 
+from microduck_adapter import hop
 from microduck_adapter.ipc import Robot, send
-from microduck_adapter.motion import HEAD, Motion, gesture
+from microduck_adapter.motion import Motion
 from microduck_adapter.provider import DuckProvider
 from microduck_adapter.viewer import camera_for
 
@@ -15,7 +20,7 @@ from microduck_adapter.viewer import camera_for
 class PlaybackTests(unittest.TestCase):
     def setUp(self):
         self.now = 0
-        self.state = {"head": [0.0] * 4, "policy": "walk",
+        self.state = {"move": {"applied": [0.0] * 3}, "policy": "walk",
                       "safety": {"fallen": False, "limp": False, "picked_up": False}}
         self.robot = Mock()
         self.robot.latest.return_value = 0, self.state
@@ -80,28 +85,66 @@ class PlaybackTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "did not reach"):
             sit.poll()
 
-    def test_gestures_return_to_their_start(self):
-        for name in HEAD:
-            for phase in (0, 1):
-                for angle in gesture(name, phase):
-                    self.assertAlmostEqual(angle, 0)
+    def test_excited_waits_for_stand_then_tracks_one_hop_skill(self):
+        motion = self.start("excited")
+        trigger = call("do", skill=hop.SKILL)
+        self.now = 0.9
+        motion.poll()
+        self.assertNotIn(trigger, self.robot.command.mock_calls)
+        self.now = 1
+        motion.poll()
+        self.assertEqual(motion.poll()["status"], "running")
+        self.state["policy"] = hop.SKILL
+        self.assertEqual(motion.poll()["status"], "running")
+        self.now += hop.DURATION
+        self.state["policy"] = "walk"
+        self.assertEqual(motion.poll()["status"], "completed")
+        self.assertEqual(self.robot.command.mock_calls.count(trigger), 1)
 
-    def test_concurrent_head_cancel_and_disconnect(self):
+    def test_no_hop_while_seated_or_moving(self):
+        self.state["policy"] = "sit"
+        with self.assertRaisesRegex(RuntimeError, "Stand"):
+            self.start("excited")
+        self.state["policy"] = "walk"
+        motion = self.start("excited")
+        self.state["move"]["applied"][0] = 0.1
+        self.now = 1
+        with self.assertRaisesRegex(RuntimeError, "still moving"):
+            motion.poll()
+        self.assertNotIn(call("do", skill=hop.SKILL), self.robot.command.mock_calls)
+
+    def test_missing_or_stalled_hop_fails(self):
+        for policy, error in (("walk", "did not start"), (hop.SKILL, "did not finish")):
+            motion = self.start("excited")
+            self.now += 1
+            motion.poll()
+            self.state["policy"] = policy
+            self.now += 3
+            with self.assertRaisesRegex(RuntimeError, error):
+                motion.poll()
+            self.assertEqual(motion.status, "failed")
+
+    def test_hop_cancel_before_and_after_trigger(self):
+        self.start("excited").cancel()
+        self.assertNotIn(call("do", skill=hop.SKILL), self.robot.command.mock_calls)
+        motion = self.start("excited")
+        self.now = 1
+        motion.poll()
+        self.robot.latest.side_effect = [(0, {**self.state, "policy": hop.SKILL}), (1, self.state)]
+        motion.cancel()
+        self.assertEqual(motion.status, "cancelled")
+        self.assertEqual(self.robot.command.mock_calls.count(call("do", skill=hop.SKILL)), 1)
+
+    def test_exclusive_motion_and_disconnect(self):
         with self.provider.open() as session:
             walk = session.start("walk", {})
             walk.poll()
-            nod = session.start("nod", {})
             with self.assertRaisesRegex(RuntimeError, "busy"):
-                session.start("sit", {})
+                session.start("excited", {})
             with self.assertRaisesRegex(RuntimeError, "already open"):
                 with self.provider.open():
                     self.fail()
-            nod.cancel()
-            session.start("curious", {})
-            nod.cancel()
-            self.assertEqual(walk.poll()["status"], "running")
-            self.assertNotIn(call("stop"), self.robot.command.mock_calls)
-        self.assertIn(call("stop"), self.robot.command.mock_calls)
+        self.robot.command.assert_called_with("stop")
         self.assertEqual(walk.poll()["status"], "cancelled")
         with self.assertRaises(ValueError):
             session.start("walk", {})
@@ -113,6 +156,36 @@ class PlaybackTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "fallen"):
             walk.poll()
         self.robot.command.assert_called_with("stop")
+
+
+class HopSetupTests(unittest.TestCase):
+    @patch.object(hop, "SHA256", sha256(b"model").hexdigest())
+    @patch.object(hop, "urlopen")
+    def test_only_cache_verified_model_and_recheck_on_reuse(self, download):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "model.onnx"
+            download.side_effect = [BytesIO(b"bad"), BytesIO(b"model")]
+            with self.assertRaisesRegex(RuntimeError, "checksum"):
+                hop.ensure_model(path)
+            self.assertFalse(path.exists())
+            hop.ensure_model(path)
+            hop.ensure_model(path)
+            self.assertEqual(download.call_count, 2)
+            path.write_bytes(b"bad")
+            with self.assertRaisesRegex(RuntimeError, "checksum"):
+                hop.ensure_model(path)
+
+    @patch.object(hop, "sleep")
+    def test_reload_needs_continuously_upright_feedback(self, _sleep):
+        robot = Mock()
+        safety = dict(fallen=False, picked_up=False, limp=False, gravity=[0, 0, -1])
+        standing = dict(policy="walk", safety=safety)
+        fallen = dict(policy="walk", safety={**safety, "fallen": True})
+        robot.latest.side_effect = [(0, standing), (0.4, fallen), (0.6, standing), (1.2, standing)]
+        hop.wait_for_balance(robot, monotonic() + 1)
+        self.assertEqual(robot.latest.call_count, 4)
+        with self.assertRaisesRegex(RuntimeError, "balance"):
+            hop.wait_for_balance(robot, monotonic() - 1)
 
 
 class TransportTests(unittest.TestCase):

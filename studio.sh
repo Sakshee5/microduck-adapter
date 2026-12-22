@@ -34,7 +34,7 @@ trap cleanup EXIT
 "$sim" up
 "$adapter/.venv/bin/python" -m microduck_adapter serve &
 bridge=$!
-for attempt in {1..50}; do
+for attempt in {1..400}; do
     kill -0 "$bridge" 2>/dev/null || exit 1
     if .venv/bin/python -c 'import socket; socket.create_connection(("127.0.0.1", 8764), .2).close()' 2>/dev/null; then
         .venv/bin/behaviors serve microduck/sim

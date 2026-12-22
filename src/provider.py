@@ -6,9 +6,9 @@ from threading import Lock
 from behavior_adapter import schemas
 
 from .ipc import connect
-from .motion import HEAD, LEGS, POSTURES, WALK, Motion, claims
+from .motion import POSTURES, WALK, Motion, claims
 
-NAMES = (*HEAD, *sorted(LEGS), *POSTURES)
+NAMES = ("walk", *POSTURES, "excited")
 
 
 class Session:
@@ -17,7 +17,7 @@ class Session:
 
     def __init__(self, robot):
         self.robot = robot
-        self.active = []
+        self.active = None
         self.closed = False
 
     def latest(self, stream):
@@ -29,12 +29,10 @@ class Session:
     def start(self, name, arguments):
         if self.closed or name not in NAMES:
             raise ValueError("Inactive session or unknown operation")
-        self.active = [motion for motion in self.active if motion.status == "running"]
-        if any(claims(name).keys() & claims(motion.name).keys() for motion in self.active):
+        if self.active and self.active.status == "running":
             raise RuntimeError("Microduck output busy")
-        motion = Motion(self.robot, name, arguments)
-        self.active.append(motion)
-        return motion
+        self.active = Motion(self.robot, name, arguments)
+        return self.active
 
 
 class DuckProvider:
@@ -75,7 +73,7 @@ class DuckProvider:
                     yield session
                 finally:
                     session.closed = True
-                    for motion in session.active:
-                        motion.cancel()
+                    if session.active:
+                        session.active.cancel()
         finally:
             self.lock.release()

@@ -26,7 +26,7 @@ uv pip install --no-deps -e ../microduck_rl
 (cd "$controller" && uv sync --locked)
 ```
 
-The simulator-only install skips the training stack. The adapter uses the upstream joint order and scene files directly. Keep both editable checkouts available. The first launch builds the Rust daemons and downloads the official v12 policies to `~/.cache/duck-sim`.
+The simulator-only install skips the training stack. The adapter uses the upstream joint order and scene files directly. Keep both editable checkouts available. The first launch builds the Rust daemons and downloads the official v12 policies to `~/.cache/duck-sim`. The adapter downloads [Happy Hop by joanfox](https://huggingface.co/joanfox/microduck-happy-hop) once to `~/.cache/microduck-adapter` and checks its SHA-256 before registration. The simulator can tip over while reloading policies. The launcher waits for balance before opening Studio.
 
 ## Run
 
@@ -38,7 +38,7 @@ cd "$controller"
 bash "$adapter/studio.sh"
 ```
 
-Open [Behavior Studio](http://127.0.0.1:8765/) and try Walk followed by Acknowledge during the walk. Ctrl+C stops the local session. Set `DUCK_SIM_VIEWER=1` for the additional native window. Use the default single-duck configuration and backlash scene. The embedded view is a reconstruction using the simulated trunk pose and actuator angles, with passive joint play omitted.
+Open [Behavior Studio](http://127.0.0.1:8765/) and try **Stand** followed by **Excited**. The duck settles for a second, then runs Happy Hop for 2.1 seconds. This simulator lacks the model's one-step action delay, so expect several small hops. **Neutral** stops a walk immediately and waits for a committed hop to finish. Use **Sit** to rest. Ctrl+C stops the local session. Set `DUCK_SIM_VIEWER=1` for the additional native window. Use the default single-duck configuration and backlash scene. The embedded view is a reconstruction using the simulated trunk pose and actuator angles, with passive joint play omitted.
 
 To run the components separately, start `DUCK_SIM_RL="$PWD/../microduck_rl" ../microduck/scripts/duck-sim` from here. Run `.venv/bin/python -m microduck_adapter serve` here and `.venv/bin/behaviors serve microduck/sim` in the controller checkout. Use `--no-viewer` on the adapter to skip the embedded view. Stop the controller and adapter before running `../microduck/scripts/duck-sim down`.
 

@@ -7,6 +7,8 @@ from pathlib import Path
 from threading import Event, Thread
 from time import monotonic
 
+SIM_SOCKET = Path.home() / ".cache/duck-sim/duck-a.sock"
+
 
 @contextmanager
 def channel(path):
@@ -65,8 +67,7 @@ class Robot:
 
 @contextmanager
 def connect():
-    path = Path.home() / ".cache/duck-sim/duck-a.sock"
-    with channel(path) as states, channel(path) as commands:
+    with channel(SIM_SOCKET) as states, channel(SIM_SOCKET) as commands:
         info = send(states, "robot.subscribe", {"hz": 50})
         if not info.get("walk") or not info.get("sitstand"):
             raise RuntimeError("Microduck needs walking and sitting policies")

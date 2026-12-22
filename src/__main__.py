@@ -24,7 +24,10 @@ def main():
     if args.command == "check":
         write_manifest(args.output, "microduck", "sim", [DuckProvider()])
         return
+    from .hop import prepare
     from .viewer import viewer
+
+    prepare()
 
     port = None if args.no_viewer else args.viewer_port
     with SimulatorServer("microduck", [DuckProvider(port)], port=args.port, config="sim") as server, \

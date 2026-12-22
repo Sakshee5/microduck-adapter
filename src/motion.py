@@ -1,12 +1,11 @@
 """Bounded motion commands. robotd owns balance and executes the pretrained policies."""
 
-from math import cos, pi, sin
 from time import monotonic, sleep
 
 from behavior_adapter import schemas
 
-HEAD = {"nod": 0.9, "curious": 2.2, "excited": 1.8, "shy": 2.4}
-LEGS = {"walk", "spin"}
+from .hop import DURATION, SKILL
+
 POSTURES = {"sit": "sit", "stand": "walk", "neutral": "walk"}
 DIRECTIONS = {"forward": (0.20, 0), "turn_left": (0, 0.85), "turn_right": (0, -0.85)}
 WALK = {
@@ -20,31 +19,18 @@ WALK = {
 
 
 def claims(name):
-    if name in HEAD:
-        return {"duck.head": "write"}
-    if name in LEGS:
+    if name == "walk":
         return {"duck.legs": "write"}
     return {"duck.head": "write", "duck.legs": "write"}
 
 
-def gesture(name, phase):
-    """Smooth offsets in radians around the head position at admission."""
-    pulse = (1 - cos(2 * pi * phase)) / 2
-    if name == "nod":
-        return 0, 0.42 * pulse, 0, 0
-    if name == "curious":
-        return -0.18 * pulse, 0.10 * pulse, 0.48 * pulse, 0.35 * pulse
-    if name == "shy":
-        return 0.15 * pulse, 0.23 * pulse, -0.72 * pulse, -0.16 * pulse
-    bounce = sin(4 * pi * phase) * sin(pi * phase)
-    return 0.22 * bounce, -0.15 * bounce, 0.48 * bounce, 0.18 * bounce
-
-
-def check_state(state):
+def check_state(state, hopping=False):
     safety = state["safety"]
     for flag in ("fallen", "limp", "picked_up"):
         if safety[flag]:
             raise RuntimeError(f"Microduck is {flag}")
+    if hopping and state["policy"] == SKILL:
+        return
     if state["policy"] not in ("walk", "sit", "rise"):
         raise RuntimeError(f"Unexpected policy: {state['policy']}")
 
@@ -58,10 +44,10 @@ class Motion:
         self.start = clock()
         self.elapsed = 0
         self.next_send = 0
-        self.duration = HEAD.get(name, 3.0)
+        self.hop_sent = None
+        self.hop_seen = False
         _, state = robot.latest()
         check_state(state)
-        self.head = state["head"]
         if name == "walk":
             options = schemas.validate_payload(WALK, arguments, defaults=True)
             self.duration = options["duration_s"]
@@ -73,16 +59,17 @@ class Motion:
             if state["policy"] == "rise":
                 raise RuntimeError("Wait for Microduck to finish standing")
             self.changed = state["policy"] != self.target
-            robot.command("stop")
-            self.aim((0, 0, 0, 0))
+            self.center()
             if self.changed:
                 robot.command("do", skill="sit_toggle")
         elif state["policy"] != "walk":
-            raise RuntimeError("Run Stand before walking or gesturing")
+            raise RuntimeError("Run Stand before walking or hopping")
+        elif name == "excited":
+            self.center()
 
-    def aim(self, angles):
-        neck, pitch, yaw, roll = angles
-        self.robot.command("head", neck_pitch=neck, head_pitch=pitch, head_yaw=yaw, head_roll=roll)
+    def center(self):
+        self.robot.command("stop")
+        self.robot.command("head")
 
     def settled(self, state):
         # The daemon labels the whole two-second descent "sit", including its ramp.
@@ -93,7 +80,10 @@ class Motion:
     def advance(self):
         self.elapsed = self.clock() - self.start
         _, state = self.robot.latest()
-        check_state(state)
+        check_state(state, hopping=self.hop_sent is not None)
+        if self.name == "excited":
+            self.advance_hop(state)
+            return
         if self.name in POSTURES:
             if self.settled(state):
                 self.status = "completed"
@@ -107,33 +97,52 @@ class Motion:
             self.status = "completed"
         elif self.elapsed >= self.next_send:
             self.next_send = self.elapsed + 0.025
-            phase = self.elapsed / self.duration
-            if self.name in HEAD:
-                delta = gesture(self.name, phase)
-                self.aim([a + b for a, b in zip(self.head, delta)])
-            elif self.name == "spin":
-                self.robot.command("move", vyaw=1.2 * sin(2 * pi * phase))
-            else:
-                vx, vyaw = self.velocity
-                self.robot.command("move", vx=vx, vyaw=vyaw)
+            vx, vyaw = self.velocity
+            self.robot.command("move", vx=vx, vyaw=vyaw)
+
+    def advance_hop(self, state):
+        if self.hop_sent is None:
+            if state["policy"] != "walk":
+                raise RuntimeError("Happy Hop requires standing")
+            # The training entry is one second of zero commands after walking.
+            if self.elapsed < 1:
+                self.robot.command("move", vx=0, vyaw=0)
+                self.robot.command("head")
+                return
+            if any(abs(v) > 0.01 for v in state["move"]["applied"]):
+                raise RuntimeError("Microduck is still moving")
+            self.robot.command("do", skill=SKILL)
+            self.hop_sent = self.elapsed
+            return
+
+        since_start = self.elapsed - self.hop_sent
+        if state["policy"] == SKILL:
+            self.hop_seen = True
+        elif state["policy"] != "walk":
+            raise RuntimeError("Happy Hop interrupted")
+        elif self.hop_seen:
+            self.status = "completed"
+            return
+        elif since_start > 0.5:
+            raise RuntimeError("Happy Hop did not start")
+        if since_start > DURATION + 0.5:
+            raise RuntimeError("Happy Hop did not finish")
 
     def release(self):
-        if self.name in LEGS:
+        if self.name in ("walk", "excited"):
             self.robot.command("stop")
-        elif self.name in HEAD:
-            self.aim(self.head)
 
     def cancel(self):
         if self.status != "running":
             return
-        if self.name in POSTURES:
-            # sit_toggle cannot be reversed mid-transition. Never release the legs early.
+        if self.name in POSTURES or self.hop_sent is not None:
+            # robotd owns the legs until a committed transition or hop finishes.
             deadline = monotonic() + 2.5
             while self.status == "running":
                 self.advance()
                 if self.status == "running":
                     if monotonic() > deadline:
-                        raise RuntimeError("Microduck posture did not settle")
+                        raise RuntimeError("Microduck motion did not settle")
                     sleep(0.02)
         else:
             self.release()
