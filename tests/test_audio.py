@@ -1,69 +1,104 @@
+"""Local PulseAudio doubles keep automated tests off the user's devices."""
+
+from contextlib import nullcontext
+from threading import Event
+from time import monotonic
 from unittest import TestCase
+from unittest.mock import Mock, patch
 
 import numpy as np
-from websockets.exceptions import ConnectionClosed, InvalidStatus
-from websockets.sync.client import connect
 
-from microduck_adapter.audio import BrowserAudio, FRAMES
+from microduck_adapter import audio
 
 
-class BrowserAudioTests(TestCase):
+class AudioTests(TestCase):
     def setUp(self):
-        self.audio = BrowserAudio(port=0)
-        self.enterContext(self.audio.open())
-        self.packet = np.linspace(-1, 1, FRAMES, dtype=np.float32).tobytes()
+        self.sink = Mock()
+        patcher = patch.object(audio, "playback", return_value=nullcontext(self.sink))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
-    def test_restrict_origin_and_single_tab(self):
-        self.enterContext(self.assertLogs("websockets.server", level="ERROR"))
-        port = self.enterContext(self.audio.serve())
-        url = f"ws://127.0.0.1:{port}"
-        origin = "http://127.0.0.1:8765"
-        with self.assertRaises(InvalidStatus):
-            connect(url, origin="https://example.org", proxy=None)
-        with connect(url, origin=origin, proxy=None) as first:
-            first.send(self.packet)
-            self.assertEqual(first.recv(timeout=2), "connecting")
-            with connect(url, origin=origin, proxy=None) as second:
-                with self.assertRaises(ConnectionClosed) as exc:
-                    second.recv(timeout=2)
-                self.assertEqual(exc.exception.rcvd.code, 1013)
-            speaker = self.audio.start("stream_audio", {})
-            speaker.append(np.frombuffer(self.packet, dtype="<f4"))
-            first.send(self.packet)
-            self.assertEqual(first.recv(timeout=2), "ready")
-            self.assertEqual(first.recv(timeout=2), self.packet)
-            speaker.cancel()
+    def test_finish_waits_for_drain_and_counts_only_supplied_frames(self):
+        draining, released = Event(), Event()
 
-    def test_disconnect_and_overrun_cannot_replay_previous_conversation(self):
-        self.assertEqual(self.audio.read_since("audio.input", None), (0, ()))
-        with self.assertRaises(RuntimeError):
-            self.audio.latest("audio.input")
-        self.audio.client = object()
-        self.audio.exchange(self.audio.client, self.packet)
-        cursor, blocks = self.audio.read_since("audio.input", None)
-        self.assertGreater(cursor, 0)
-        self.assertFalse(blocks)
-        self.audio.exchange(self.audio.client, self.packet)
-        current, blocks = self.audio.read_since("audio.input", cursor)
-        self.assertEqual([b.tobytes() for b in blocks], [self.packet])
-        self.assertEqual(self.audio.read_since("audio.input", current), (current, ()))
-        for _ in range(101):
-            self.audio.exchange(self.audio.client, self.packet)
-        self.assertEqual(self.audio.read_since("audio.input", current), (0, ()))
-        self.audio.disconnect()
-        self.assertEqual(self.audio.read_since("audio.input", None), (0, ()))
-        self.assertFalse(self.audio.blocks)
+        def drain():
+            draining.set()
+            released.wait(2)
 
-    def test_invalid_audio_and_abandoned_playback(self):
-        self.audio.client = object()
-        for packet in ("text", b"too short", np.full(FRAMES, np.nan, dtype="<f4").tobytes()):
-            with self.assertRaises(ValueError):
-                self.audio.exchange(self.audio.client, packet)
-        speaker = self.audio.start("stream_audio", {})
+        self.sink.drain.side_effect = drain
+        op = audio.Playback()
+        self.addCleanup(op.cancel)
+        self.addCleanup(released.set)
+        op.append(np.zeros(800, dtype=np.float32))
+        op.finish()
+        self.assertTrue(draining.wait(1))
+        self.assertEqual(op.poll()["status"], "running")
         with self.assertRaises(RuntimeError):
-            self.audio.start("stream_audio", {})
-        speaker.append(np.ones(10, dtype=np.float32))
-        speaker.cancel()
-        self.assertEqual(self.audio.exchange(self.audio.client, self.packet), ("flush", b""))
-        with self.assertRaises(RuntimeError):
-            speaker.append(np.zeros(10, dtype=np.float32))
+            op.append(np.zeros(1, dtype=np.float32))
+        released.set()
+        op.worker.join(1)
+        self.assertEqual(op.poll(), dict(status="completed", result={}, available_frames=0,
+                                         queued_frames=0, rendered_frames=800))
+
+    def test_flush_cancel_and_replacement_are_scoped(self):
+        provider = audio.AudioProvider()
+        old = provider.start("stream_audio", {})
+        old.flush()
+        self.sink.flush.assert_called_once()
+        current = provider.start("stream_audio", {})
+        self.addCleanup(current.cancel)
+        old.cancel()
+        self.assertEqual(old.poll()["status"], "cancelled")
+        self.assertEqual(current.poll()["status"], "running")
+        with self.assertRaises(BufferError):
+            current.append(np.zeros(audio.CAPACITY + 1, dtype=np.float32))
+        clip = provider.start("play_audio", {"samples": np.ones(200, dtype=np.float32)})
+        clip.worker.join(1)
+        self.assertEqual(current.poll()["status"], "cancelled")
+        self.assertEqual(clip.poll()["status"], "completed")
+
+    def test_device_failure_is_reported(self):
+        self.sink.write.side_effect = OSError("disconnected")
+        op = audio.Playback(np.ones(10, dtype=np.float32))
+        op.worker.join(1)
+        with self.assertRaisesRegex(RuntimeError, "disconnected"):
+            op.poll()
+
+    def test_ordered_cursors_are_independent_and_detect_loss(self):
+        mic = audio.Microphone()
+        mic.sequence = 20
+        for v in (1, 2, 3):
+            mic.blocks.append((monotonic(), v))
+        self.assertEqual(mic.read_since(None), (20, ()))
+        self.assertEqual(mic.read_since(20), (20, ()))
+        self.assertEqual(mic.read_since(17), (20, (1, 2, 3)))
+        self.assertEqual(mic.read_since(19), (20, (3,)))
+        with self.assertRaisesRegex(RuntimeError, "overrun"):
+            mic.read_since(16)
+
+    def test_capture_only_while_open_and_reopen_after_failure(self):
+        provider = audio.AudioProvider()
+        with patch.object(audio, "capture", side_effect=OSError("muted")) as capture:
+            provider.describe()
+            capture.assert_not_called()
+            with self.assertRaisesRegex(RuntimeError, "muted"):
+                with provider.open():
+                    self.fail()
+        source = Mock()
+
+        def read(size):
+            provider.mic.stop.wait(.01)
+            return bytes(size)
+
+        source.read.side_effect = read
+        with patch.object(audio, "capture", return_value=nullcontext(source)):
+            with provider.open() as session:
+                sample = session.latest("audio.input")[1]
+                self.assertEqual(sample.size, audio.BLOCK)
+                self.assertFalse(sample.flags.writeable)
+                self.assertEqual(session.read_since("audio.input", None)[1], ())
+                with self.assertRaisesRegex(RuntimeError, "already in use"):
+                    with provider.open():
+                        self.fail()
+        self.assertFalse(provider.mic.worker.is_alive())
+        self.assertFalse(provider.mic.blocks)

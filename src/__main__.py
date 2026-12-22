@@ -5,7 +5,7 @@ from contextlib import nullcontext
 
 from behavior_adapter import RobotServer, write_manifest
 
-from .audio import BrowserAudio
+from .audio import AudioProvider
 from .provider import DuckProvider
 
 
@@ -26,10 +26,8 @@ def main():
     port = None if args.no_viewer or args.command == "check" else args.viewer_port
     provider = DuckProvider(port)
     providers = [provider]
-    audio = None
     if args.config == "companion":
-        audio = BrowserAudio()
-        providers.append(audio)
+        providers.append(AudioProvider())
     if args.command == "check":
         write_manifest(args.output, "microduck", args.config, providers)
         return
@@ -39,7 +37,6 @@ def main():
     prepare()
 
     with SimulatorServer("microduck", providers, port=args.port, config=args.config) as server, \
-            (audio.serve() if audio else nullcontext()), \
             (viewer(port, provider.voice) if port else nullcontext()):
         print(f"READY microduck/{args.config} on {server.server_address}", flush=True)
         server.serve_forever()

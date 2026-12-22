@@ -42,9 +42,11 @@ Open [Behavior Studio](http://127.0.0.1:8765/) and try **Stand** followed by **E
 
 ### Talk to the duck
 
-Set `OPENAI_API_KEY` in the controller environment or its local `.env` file. From the controller checkout run `DUCK_SIM_SCENE=apartment bash "$adapter/studio.sh" companion`. Open [Studio](http://127.0.0.1:8765/) on the laptop. Click **Start talking**, allow mic access and wait for **Listening**. Ask “Can you cheer for me?” or “Show me a little hop.” **Stop talking** ends the conversation and releases the microphone. The viewer sound switch independently enables expression calls.
+Set `OPENAI_API_KEY` in the controller environment or its local `.env` file. Select the laptop microphone and speakers in PulseAudio, then run `DUCK_SIM_SCENE=apartment bash "$adapter/studio.sh" companion` from the controller checkout. Once ready, try “Can you cheer for me?” or “Show me a little hop.”
 
-The companion profile adds the laptop provider on loopback port 8767. It accepts one tab from Studio on port 8765 and streams 24 kHz mono audio in both directions. The controller connects to OpenAI only during a conversation. API charges may apply. If using SSH, forward ports 8765, 8766 and 8767 to the laptop with matching local port numbers. For separate processes, pair `microduck_adapter serve --config companion` with `behaviors serve microduck/companion`.
+The companion launches the controller's standard `voice_session` in the background. The [laptop provider](src/audio.py) uses the same 24 kHz PulseAudio implementation as TurtleBot. The default microphone streams to OpenAI while the profile runs and API charges can apply. Closing Studio leaves voice running. Stop the launcher with Ctrl+C to release audio, or use the default sim profile for manual control. The viewer's sound switch controls native expression calls separately.
+
+For separate processes, pair `microduck_adapter serve --config companion` with `behaviors serve microduck/companion`. Use `pactl info` to check the default source and sink. If you only see `auto_null` and its monitor, connect an audio device before launching the companion.
 
 ### Scene and telemetry
 

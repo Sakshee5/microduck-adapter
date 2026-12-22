@@ -22,13 +22,9 @@ if [[ "${DUCK_SIM_SCENE:-}" == apartment ]]; then
 fi
 
 # duck-sim up replaces a running simulation. Refuse to take over another session.
-.venv/bin/python - "$profile" <<'PY'
+.venv/bin/python - <<'PY'
 import socket
-import sys
-ports = [7801, 8764, 8765, 8766]
-if sys.argv[1] == "companion":
-    ports.append(8767)
-for port in ports:
+for port in (7801, 8764, 8765, 8766):
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
