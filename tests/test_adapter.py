@@ -163,13 +163,16 @@ class PlaybackTests(unittest.TestCase):
                 self.now += 0.2
                 self.assertEqual(motion.poll()["status"], "completed")
 
-    def test_curious_chirp_uses_native_curious_timeline(self):
-        motion = self.start("curious_chirp")
-        self.robot.command.assert_called_with("do", skill="curious")
-        self.now = 3.1
-        receipt = motion.poll()
-        self.assertEqual(receipt["status"], "completed")
-        self.assertEqual(receipt["result"]["action"], "curious_chirp")
+    def test_expression_uses_native_timeline_and_returns_public_name(self):
+        for name, clip in (("curious_chirp", "curious"), ("nod", "yes"),
+                           ("nod_fast", "yes_fast"), ("shake_head", "no"), ("ponder", "mmh")):
+            with self.subTest(name=name):
+                motion = self.start(name)
+                self.robot.command.assert_called_with("do", skill=clip)
+                self.now += 3.1
+                receipt = motion.poll()
+                self.assertEqual(receipt["status"], "completed")
+                self.assertEqual(receipt["result"]["action"], name)
 
     def test_all_native_expressions_wait_for_last_keyframe(self):
         self.assertEqual(len(EXPRESSIONS), 13)

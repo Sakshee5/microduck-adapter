@@ -15,12 +15,12 @@ EXPRESSIONS = {
     "devastated": ("devastated", 8.5),
     "impatient": ("impatient", 2.5),
     "laugh": ("laugh", 2.9),
-    "mmh": ("mmh", 1.9),
     "mock": ("mock", 2.5),
-    "no": ("no", 1.7),
+    "nod": ("yes", 1.4),
+    "nod_fast": ("yes_fast", 1.4),
+    "ponder": ("mmh", 1.9),
     "sad": ("sad", 7.5),
-    "yes": ("yes", 1.4),
-    "yes_fast": ("yes_fast", 1.4),
+    "shake_head": ("no", 1.7),
 }
 
 
