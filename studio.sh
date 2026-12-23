@@ -58,7 +58,22 @@ else
     echo "Microduck companion starts voice and streams microphone audio to OpenAI. Press Ctrl+C to stop."
 fi
 trap cleanup EXIT
-"$sim" up
+# robotd plays native calls with aplay -D default. WSLg exposes PulseAudio
+# without a sound card, so use Ubuntu's PulseAudio default for duck-sim only.
+(
+    pulse_default=/etc/alsa/conf.d/99-pulseaudio-default.conf.example
+    if ! command -v aplay >/dev/null; then
+        echo "Native duck calls need aplay. On Ubuntu install alsa-utils and libasound2-plugins." >&2
+    elif [[ -S /mnt/wslg/PulseServer && ! -d /dev/snd && -z ${ALSA_CONFIG_PATH:-} &&
+            ! -e ~/.asoundrc && ! -e /etc/asound.conf && ! -e ${XDG_CONFIG_HOME:-$HOME/.config}/alsa/asoundrc ]]; then
+        if [[ -r $pulse_default ]]; then
+            export ALSA_CONFIG_PATH="/usr/share/alsa/alsa.conf:$pulse_default"
+        else
+            echo "Native duck calls need a PulseAudio default. On Ubuntu install libasound2-plugins." >&2
+        fi
+    fi
+    "$sim" up
+)
 if [[ -n "$adapter_only" ]]; then
     "$python" -m microduck_adapter serve
     exit

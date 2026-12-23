@@ -24,7 +24,7 @@ WALK = {
 
 def claims(name):
     if name in EXPRESSIONS:
-        return {"duck.head": "write", "duck.legs": "write", "duck.voice": "write"}
+        return {"duck.head": "write", "duck.legs": "write", "audio.output": "write"}
     if name == "walk":
         return {"duck.legs": "write"}
     return {"duck.head": "write", "duck.legs": "write"}

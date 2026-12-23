@@ -56,7 +56,7 @@ class DuckProvider:
         operations["walk"].update(input="walk.v1", parameters=WALK)
         return {
             "version": 1, "robot_id": "microduck", "provider": "duck",
-            "resources": ["duck.head", "duck.legs", "duck.voice", "duck.state"],
+            "resources": ["duck.head", "duck.legs", "audio.output", "duck.state"],
             "streams": {"duck.state": {"output": "microduck-state.v1", "role": "state",
                                        "required_for_actions": True,
                                        "claims": {"duck.state": "read"}}},
