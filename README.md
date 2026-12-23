@@ -23,8 +23,9 @@ git -C ../microduck_rl checkout 5cb94acc14fdaeca0e0e2b20e076b18761db0aaf
 uv venv --python 3.12
 uv pip install -e "$controller/behavior_adapter" -e .
 uv pip install --no-deps -e ../microduck_rl
-(cd "$controller" && uv sync --locked)
 ```
+
+For a Linux controller, also run `(cd "$controller" && uv sync --locked)`. For a Windows controller, set `controller` above to its mounted path under `/mnt/c/` so the adapter can install the shared `behavior_adapter` library. Keep the adapter and both Pollen checkouts in Linux. Run controller commands from Windows.
 
 If you installed the adapter before the move to `src/microduck_adapter/`, refresh the editable install from the adapter checkout with `uv pip install --no-deps --reinstall -e .`.
 
@@ -33,6 +34,24 @@ The simulator-only install skips the training stack. The adapter uses the upstre
 ## Run
 
 Set `OPENAI_API_KEY` in the controller environment or its local `.env` file. Select the laptop microphone and speakers in PulseAudio. The companion profile starts `voice_session_live` automatically and streams the default microphone to OpenAI. API charges can apply. Closing Studio leaves voice running. Stop the launcher with Ctrl+C to release audio.
+
+### WSL adapter and Windows controller
+
+From the adapter checkout in WSL, run
+
+```bash
+bash studio.sh companion --adapter-only
+```
+
+Leave the process running after `READY microduck/companion`. In PowerShell, from the Windows controller checkout, run
+
+```powershell
+uv run --locked behaviors serve microduck/companion
+```
+
+Open [Studio](http://127.0.0.1:8765/) once the controller is ready. The Windows controller connects to the WSL adapter on localhost port 8764. The browser accesses the WSL viewer on port 8766. WSLg supplies PulseAudio. Stop the controller with Ctrl+C before stopping the WSL launcher. To use the apartment, prefix the WSL command with `DUCK_SIM_SCENE=apartment`.
+
+### All services on Linux
 
 From the adapter checkout, run
 
