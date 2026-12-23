@@ -1,7 +1,6 @@
 """Run from the adapter checkout with python -m microduck_adapter."""
 
 import argparse
-from contextlib import nullcontext
 
 from behavior_adapter import RobotServer, write_manifest
 
@@ -17,27 +16,19 @@ class SimulatorServer(RobotServer):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("serve", "check"))
-    parser.add_argument("--config", choices=("sim", "companion"), default="sim")
+    parser.add_argument("--config", choices=("companion",), default="companion")
     parser.add_argument("--port", type=int, default=8764)
-    parser.add_argument("--viewer-port", type=int, default=8766)
-    parser.add_argument("--no-viewer", action="store_true")
     parser.add_argument("--output", help="Manifest file for check")
     args = parser.parse_args()
-    port = None if args.no_viewer or args.command == "check" else args.viewer_port
-    provider = DuckProvider(port)
-    providers = [provider]
-    if args.config == "companion":
-        providers.append(AudioProvider())
+    providers = [DuckProvider(), AudioProvider()]
     if args.command == "check":
         write_manifest(args.output, "microduck", args.config, providers)
         return
     from .skills import prepare
-    from .viewer import viewer
 
     prepare()
 
-    with SimulatorServer("microduck", providers, port=args.port, config=args.config) as server, \
-            (viewer(port, provider.voice) if port else nullcontext()):
+    with SimulatorServer("microduck", providers, port=args.port, config=args.config) as server:
         print(f"READY microduck/{args.config} on {server.server_address}", flush=True)
         server.serve_forever()
 

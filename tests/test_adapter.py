@@ -1,4 +1,4 @@
-"""Motion ownership, protocol and simulator viewer checks without live devices."""
+"""Motion ownership and protocol checks without live devices."""
 
 import json
 import unittest
@@ -12,11 +12,10 @@ from time import monotonic
 from unittest.mock import Mock, call, patch
 
 from microduck_adapter import skills
-from microduck_adapter.expressions import EXPRESSIONS, sound_path
+from microduck_adapter.expressions import EXPRESSIONS
 from microduck_adapter.ipc import Robot, Subscription, send
 from microduck_adapter.motion import Motion
 from microduck_adapter.provider import DuckProvider
-from microduck_adapter.viewer import camera_for
 
 
 class PlaybackTests(unittest.TestCase):
@@ -90,8 +89,8 @@ class PlaybackTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "did not reach"):
             sit.poll()
 
-    def test_excited_waits_for_stand_then_tracks_one_hop_skill(self):
-        motion = self.start("excited")
+    def test_happy_hop_waits_for_stand_then_tracks_one_hop_skill(self):
+        motion = self.start("happy_hop")
         trigger = call("do", skill="happy-hop")
         self.now = 0.9
         motion.poll()
@@ -101,17 +100,19 @@ class PlaybackTests(unittest.TestCase):
         self.assertEqual(motion.poll()["status"], "running")
         self.state["policy"] = "happy-hop"
         self.assertEqual(motion.poll()["status"], "running")
-        self.now += skills.MODELS["excited"].duration + 0.2
+        self.now += skills.MODELS["happy_hop"].duration + 0.2
         self.state["policy"] = "walk"
-        self.assertEqual(motion.poll()["status"], "completed")
+        receipt = motion.poll()
+        self.assertEqual(receipt["status"], "completed")
+        self.assertEqual(receipt["result"]["action"], "happy_hop")
         self.assertEqual(self.robot.command.mock_calls.count(trigger), 1)
 
     def test_no_hop_while_seated_or_moving(self):
         self.state["policy"] = "sit"
         with self.assertRaisesRegex(RuntimeError, "Stand"):
-            self.start("excited")
+            self.start("happy_hop")
         self.state["policy"] = "walk"
-        motion = self.start("excited")
+        motion = self.start("happy_hop")
         self.state["move"]["applied"][0] = 0.1
         self.now = 1
         with self.assertRaisesRegex(RuntimeError, "still moving"):
@@ -120,7 +121,7 @@ class PlaybackTests(unittest.TestCase):
 
     def test_missing_or_stalled_hop_fails(self):
         for policy, error in (("walk", "did not start"), ("happy-hop", "did not finish")):
-            motion = self.start("excited")
+            motion = self.start("happy_hop")
             self.now += 1
             motion.poll()
             self.state["policy"] = policy
@@ -130,9 +131,9 @@ class PlaybackTests(unittest.TestCase):
             self.assertEqual(motion.status, "failed")
 
     def test_hop_cancel_before_and_after_trigger(self):
-        self.start("excited").cancel()
+        self.start("happy_hop").cancel()
         self.assertNotIn(call("do", skill="happy-hop"), self.robot.command.mock_calls)
-        motion = self.start("excited")
+        motion = self.start("happy_hop")
         self.now = 1
         self.assertTrue(motion.poll()["committed"])
         with self.assertRaisesRegex(RuntimeError, "committed"):
@@ -161,6 +162,17 @@ class PlaybackTests(unittest.TestCase):
                 self.now += 0.2
                 self.assertEqual(motion.poll()["status"], "completed")
 
+    def test_expression_uses_native_timeline_and_returns_public_name(self):
+        for name, clip in (("curious_chirp", "curious"), ("nod", "yes"),
+                           ("nod_fast", "yes_fast"), ("shake_head", "no"), ("ponder", "mmh")):
+            with self.subTest(name=name):
+                motion = self.start(name)
+                self.robot.command.assert_called_with("do", skill=clip)
+                self.now += 3.1
+                receipt = motion.poll()
+                self.assertEqual(receipt["status"], "completed")
+                self.assertEqual(receipt["result"]["action"], name)
+
     def test_all_native_expressions_wait_for_last_keyframe(self):
         self.assertEqual(len(EXPRESSIONS), 13)
         for name, (clip, duration) in EXPRESSIONS.items():
@@ -181,7 +193,7 @@ class PlaybackTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "sit"):
             motion.poll()
 
-    @patch("microduck_adapter.expressions.monotonic")
+    @patch("microduck_adapter.motion.monotonic")
     def test_expression_cancel_keeps_voice_busy_across_reconnect(self, clock):
         clock.return_value = 1
         with self.provider.open() as session:
@@ -192,11 +204,9 @@ class PlaybackTests(unittest.TestCase):
                 motion.cancel()
         with self.provider.open() as session:
             clock.return_value = 2
-            self.assertEqual(self.provider.voice.current(), ("cheer", 1, 1))
             with self.assertRaisesRegex(RuntimeError, "busy"):
                 session.start("laugh", {})
             clock.return_value = 5
-            self.assertIsNone(self.provider.voice.current())
             session.start("walk", {})
 
     def test_expression_does_not_start_from_seat(self):
@@ -210,7 +220,7 @@ class PlaybackTests(unittest.TestCase):
             walk = session.start("walk", {})
             walk.poll()
             with self.assertRaisesRegex(RuntimeError, "busy"):
-                session.start("excited", {})
+                session.start("happy_hop", {})
             with self.assertRaisesRegex(RuntimeError, "already open"):
                 with self.provider.open():
                     self.fail()
@@ -218,6 +228,124 @@ class PlaybackTests(unittest.TestCase):
         self.assertEqual(walk.poll()["status"], "cancelled")
         with self.assertRaises(ValueError):
             session.start("walk", {})
+
+    @patch("microduck_adapter.motion.monotonic", return_value=0)
+    def test_reopen_during_sit_waits_for_ramp_and_target(self, clock):
+        with self.provider.open() as session:
+            sit = session.start("sit", {})
+            self.state["policy"] = "sit"
+            self.assertTrue(sit.poll()["committed"])
+        with self.provider.open() as session:
+            with self.assertRaisesRegex(RuntimeError, "busy"):
+                session.start("stand", {})
+            clock.return_value = 2.2
+            self.state["policy"] = "walk"
+            with self.assertRaisesRegex(RuntimeError, "busy"):
+                session.start("cheer", {})
+            self.assertEqual(self.robot.command.mock_calls.count(call("do", skill="sit_toggle")), 1)
+            self.state["policy"] = "sit"
+            session.start("stand", {})
+            self.assertEqual(self.robot.command.mock_calls.count(call("do", skill="sit_toggle")), 2)
+
+    @patch("microduck_adapter.motion.monotonic", return_value=0)
+    def test_reopen_during_skill_waits_for_duration_and_return_to_walk(self, clock):
+        with self.provider.open() as session:
+            hop = session.start("happy_hop", {})
+            clock.return_value = 1.1
+            self.assertTrue(hop.poll()["committed"])
+        old = self.robot
+        self.robot = Mock()
+        self.robot.latest.return_value = 0, self.state
+        with self.provider.open() as session:
+            # Feedback can still say walk immediately after dispatch.
+            with self.assertRaisesRegex(RuntimeError, "busy"):
+                session.start("walk", {})
+            clock.return_value = 3.4
+            self.state["policy"] = "happy-hop:unwind"
+            with self.assertRaisesRegex(RuntimeError, "busy"):
+                session.start("walk", {})
+            self.state["policy"] = "walk"
+            session.start("walk", {}).poll()
+            self.robot.command.assert_called_once_with("move", vx=0.20, vyaw=0)
+        old.command.assert_called_with("do", skill="happy-hop")
+
+    def test_failed_stop_is_reported_and_must_be_confirmed_before_replacement(self):
+        with self.provider.open() as session:
+            walk = session.start("walk", {})
+            walk.poll()
+            self.state["safety"]["fallen"] = True
+            self.robot.command.side_effect = RuntimeError("stop refused")
+            with self.assertRaisesRegex(RuntimeError, "fallen.*stop refused"):
+                walk.poll()
+            with self.assertRaisesRegex(RuntimeError, "stop refused"):
+                walk.cancel()
+            self.state["safety"]["fallen"] = False
+            with self.assertRaisesRegex(RuntimeError, "stop refused"):
+                session.start("walk", {})
+        with self.provider.open() as session:
+            self.robot.command.reset_mock(side_effect=True)
+            session.start("walk", {}).poll()
+            self.assertEqual(self.robot.command.mock_calls, [
+                call("stop"), call("move", vx=0.20, vyaw=0),
+            ])
+            walk.cancel()
+            self.assertEqual(self.robot.command.call_count, 2)
+
+    def test_cancel_failure_never_refreshes_walk_or_reports_success(self):
+        with self.provider.open() as session:
+            walk = session.start("walk", {})
+            walk.poll()
+            self.robot.command.side_effect = TimeoutError("no reply")
+            with self.assertRaisesRegex(TimeoutError, "no reply"):
+                walk.cancel()
+            with self.assertRaisesRegex(RuntimeError, "stop unconfirmed"):
+                walk.cancel()
+            receipt = walk.poll()
+            self.assertEqual(receipt["status"], "failed")
+            self.assertIn("no reply", receipt["error"])
+            self.assertEqual(self.robot.command.call_count, 2)
+
+    @patch("microduck_adapter.motion.monotonic", return_value=0)
+    def test_lost_dispatch_reply_keeps_guard_but_refusal_releases_it(self, clock):
+        with self.provider.open() as session:
+            self.robot.command.side_effect = [None, None, TimeoutError("lost reply")]
+            with self.assertRaisesRegex(TimeoutError, "lost reply"):
+                session.start("sit", {})
+            self.state["policy"] = "sit"
+            with self.assertRaisesRegex(RuntimeError, "busy"):
+                session.start("stand", {})
+            clock.return_value = 2.2
+            self.robot.command.side_effect = [None, None, RuntimeError("refused")]
+            with self.assertRaisesRegex(RuntimeError, "refused"):
+                session.start("stand", {})
+            self.robot.command.side_effect = None
+            session.start("stand", {})
+
+    @patch("microduck_adapter.motion.monotonic", return_value=0)
+    def test_failed_poll_keeps_guard_after_subscription_recovers(self, clock):
+        with self.provider.open() as session:
+            sit = session.start("sit", {})
+            self.robot.latest.side_effect = RuntimeError("lost state")
+            with self.assertRaisesRegex(RuntimeError, "lost state"):
+                sit.poll()
+            self.robot.latest.side_effect = None
+            self.state["policy"] = "sit"
+            with self.assertRaisesRegex(RuntimeError, "busy"):
+                session.start("stand", {})
+            clock.return_value = 2.2
+            session.start("stand", {})
+
+    def test_center_rechecks_policy_before_toggle_or_expression(self):
+        def seated(method, **params):
+            if method == "head":
+                self.state["policy"] = "sit"
+
+        self.robot.command.side_effect = seated
+        self.assertEqual(self.start("sit").poll()["status"], "completed")
+        self.state["policy"] = "walk"
+        with self.assertRaisesRegex(RuntimeError, "Stand"):
+            self.start("cheer")
+        self.assertFalse(any(c.args[0] == "do" for c in self.robot.command.call_args_list))
 
     def test_fall_aborts_motion(self):
         walk = self.start("walk")
@@ -232,7 +360,7 @@ class SkillSetupTests(unittest.TestCase):
     @patch.object(skills, "urlopen")
     def test_only_cache_verified_model_and_recheck_on_reuse(self, download):
         with TemporaryDirectory() as folder:
-            model = replace(skills.MODELS["excited"], sha256=sha256(b"model").hexdigest())
+            model = replace(skills.MODELS["happy_hop"], sha256=sha256(b"model").hexdigest())
             path = Path(folder) / "model.onnx"
             download.side_effect = [BytesIO(b"bad"), BytesIO(b"model")]
             with self.assertRaisesRegex(RuntimeError, "checksum"):
@@ -275,6 +403,25 @@ class SkillSetupTests(unittest.TestCase):
 
 
 class TransportTests(unittest.TestCase):
+    @patch("microduck_adapter.ipc.monotonic")
+    def test_delayed_stop_blocks_commands_on_stale_feedback(self, clock):
+        def delayed_reply():
+            clock.return_value = 0.6
+            return b'{"result":{"accepted":true}}'
+
+        for name in ("sit", "cheer", "happy_hop"):
+            with self.subTest(name=name):
+                clock.return_value = 0
+                stream = Mock()
+                stream.readline.side_effect = delayed_reply
+                robot = Robot(stream)
+                robot.sample = 0, {"policy": "walk",
+                                   "safety": {"fallen": False, "limp": False, "picked_up": False}}
+                with self.assertRaisesRegex(RuntimeError, "Stale"):
+                    Motion(robot, name, {})
+                self.assertEqual([json.loads(c.args[0])["method"] for c in stream.write.call_args_list],
+                                 ["robot.stop"])
+
     def test_telemetry_timeout_and_disconnect(self):
         robot = Robot(Mock())
         robot.sample = monotonic() - 1, {}
@@ -334,23 +481,5 @@ class TransportTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "busy"):
                 send(stream, "robot.do", {"skill": "sit_toggle"})
 
-    def test_sound_lookup_accepts_only_known_expressions(self):
-        with self.assertRaises(KeyError):
-            sound_path("../private")
-        with TemporaryDirectory() as folder:
-            root = Path(folder)
-            bank = root / "sounds/duck-a"
-            bank.mkdir(parents=True)
-            (bank / ".seed").write_text("42:6")
-            clip = root / "robotd/emotion-voice/42/excited.wav"
-            clip.parent.mkdir(parents=True)
-            clip.write_bytes(b"audio")
-            with patch("microduck_adapter.expressions.SIM_SOCKET", root / "duck-a.sock"):
-                self.assertEqual(sound_path("cheer"), clip)
-
-    def test_view_limits(self):
-        camera = camera_for("distance=0&elevation=90")
-        self.assertEqual(camera.distance, 0.22)
-        self.assertEqual(camera.elevation, 0)
-        with self.assertRaises(ValueError):
-            camera_for("azimuth=nan")
+    def test_duck_has_no_embedded_view(self):
+        self.assertNotIn("visualizations", DuckProvider().describe())

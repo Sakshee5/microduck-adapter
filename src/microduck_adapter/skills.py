@@ -52,7 +52,7 @@ MODELS = {
         "0281e6886b487a5df9760521a1c45a210b05113da03f3f3e5c894edc810d361a",
         0.85, command=(0.55, 0, 0), scale=0.8,
     ),
-    "excited": Model(
+    "happy_hop": Model(
         "happy-hop", "joanfox/microduck-happy-hop",
         "c0447da668255436eea070e862ad8eb89bad2ba1",
         "abd6db1bca2f2a583508cfd9a6fd144a7cce65b302827b9b9a0c5227fc2acae9",
