@@ -22,8 +22,7 @@ def build_apartment(layout, output):
     root.remove(include)
     root[:0] = list(robot)
 
-    # The apartment supplies floors. Loose objects need their own pose stream
-    # and extra keyframe coordinates, so only include the static environment.
+    # Keep the robot's keyframe coordinates unchanged by using only static geometry.
     room = ET.fromstring(layout)
     world = room.find("worldbody")
     for body in world.findall("body"):

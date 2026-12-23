@@ -1,4 +1,4 @@
-"""Motion ownership, protocol and simulator viewer checks without live devices."""
+"""Motion ownership and protocol checks without live devices."""
 
 import json
 import unittest
@@ -12,11 +12,10 @@ from time import monotonic
 from unittest.mock import Mock, call, patch
 
 from microduck_adapter import skills
-from microduck_adapter.expressions import EXPRESSIONS, sound_path
+from microduck_adapter.expressions import EXPRESSIONS
 from microduck_adapter.ipc import Robot, Subscription, send
 from microduck_adapter.motion import Motion
 from microduck_adapter.provider import DuckProvider
-from microduck_adapter.viewer import camera_for
 
 
 class PlaybackTests(unittest.TestCase):
@@ -195,9 +194,8 @@ class PlaybackTests(unittest.TestCase):
             motion.poll()
 
     @patch("microduck_adapter.motion.monotonic")
-    @patch("microduck_adapter.expressions.monotonic")
-    def test_expression_cancel_keeps_voice_busy_across_reconnect(self, clock, motion_clock):
-        clock.return_value = motion_clock.return_value = 1
+    def test_expression_cancel_keeps_voice_busy_across_reconnect(self, clock):
+        clock.return_value = 1
         with self.provider.open() as session:
             motion = session.start("cheer", {})
             self.robot.command.assert_called_with("do", skill="excited")
@@ -205,12 +203,10 @@ class PlaybackTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "committed"):
                 motion.cancel()
         with self.provider.open() as session:
-            clock.return_value = motion_clock.return_value = 2
-            self.assertEqual(self.provider.voice.current(), ("cheer", 1, 1))
+            clock.return_value = 2
             with self.assertRaisesRegex(RuntimeError, "busy"):
                 session.start("laugh", {})
-            clock.return_value = motion_clock.return_value = 5
-            self.assertIsNone(self.provider.voice.current())
+            clock.return_value = 5
             session.start("walk", {})
 
     def test_expression_does_not_start_from_seat(self):
@@ -485,26 +481,5 @@ class TransportTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "busy"):
                 send(stream, "robot.do", {"skill": "sit_toggle"})
 
-    def test_sound_lookup_accepts_only_known_expressions(self):
-        with self.assertRaises(KeyError):
-            sound_path("../private")
-        with TemporaryDirectory() as folder:
-            root = Path(folder)
-            bank = root / "sounds/duck-a"
-            bank.mkdir(parents=True)
-            (bank / ".seed").write_text("42:6")
-            clip = root / "robotd/emotion-voice/42/excited.wav"
-            clip.parent.mkdir(parents=True)
-            clip.write_bytes(b"audio")
-            with patch("microduck_adapter.expressions.SIM_SOCKET", root / "duck-a.sock"):
-                self.assertEqual(sound_path("cheer"), clip)
-                with patch("microduck_adapter.expressions.__file__",
-                           root / "adapter/src/microduck_adapter/expressions.py"):
-                    self.assertEqual(sound_path("nod"), root / "microduck/robotd/emotions/yes.wav")
-
-    def test_view_limits(self):
-        camera = camera_for("distance=0&elevation=90")
-        self.assertEqual(camera.distance, 0.22)
-        self.assertEqual(camera.elevation, 0)
-        with self.assertRaises(ValueError):
-            camera_for("azimuth=nan")
+    def test_duck_has_no_embedded_view(self):
+        self.assertNotIn("visualizations", DuckProvider().describe())

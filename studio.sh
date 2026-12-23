@@ -10,7 +10,7 @@ adapter=$(cd "$(dirname "$0")" && pwd)
 python="$adapter/.venv/bin/python"
 sim="$adapter/../microduck/scripts/duck-sim"
 export DUCK_SIM_RL="$adapter/../microduck_rl"
-export DUCK_SIM_VIEWER="${DUCK_SIM_VIEWER:-0}"
+export DUCK_SIM_VIEWER="${DUCK_SIM_VIEWER:-1}"
 export PATH="$HOME/.cargo/bin:$PATH"
 
 if [[ ! -x "$python" || ! -x "$sim" || ! -x "$DUCK_SIM_RL/.venv/bin/python" ]]; then
@@ -28,7 +28,7 @@ if [[ "${DUCK_SIM_SCENE:-}" == apartment ]]; then
 fi
 
 # duck-sim up replaces a running simulation. Refuse to take over another session.
-ports=(7801 8764 8766)
+ports=(7801 8764)
 if [[ -z "$adapter_only" ]]; then ports+=(8765); fi
 "$python" - "${ports[@]}" <<'PY'
 import socket
@@ -43,11 +43,14 @@ for port in map(int, sys.argv[1:]):
 PY
 
 cleanup() {
+    trap '' INT TERM HUP
     if [[ -n "${bridge:-}" ]]; then
         kill "$bridge" 2>/dev/null || true
         wait "$bridge" 2>/dev/null || true
     fi
-    "$sim" down
+    # duck-sim checks for containers with sudo before stopping local daemons.
+    # This launcher uses local processes only. Never wait for a password on exit.
+    setsid --wait "$sim" down </dev/null
 }
 if [[ -n "$adapter_only" ]]; then
     echo "Starting simulator and adapter only. After READY, start the controller separately."

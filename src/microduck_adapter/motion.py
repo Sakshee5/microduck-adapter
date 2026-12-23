@@ -68,7 +68,7 @@ class OutputGuard:
 
 
 class Motion:
-    def __init__(self, robot, name, arguments, clock=None, voice=None, guard=None):
+    def __init__(self, robot, name, arguments, clock=None, *, guard=None):
         self.robot = robot
         self.name = name
         self.guard = guard or OutputGuard()
@@ -105,8 +105,6 @@ class Motion:
             self.duration = duration + 0.1
             self.target = "sit" if name == "devastated" else "walk"
             self.dispatch(clip, self.target, self.duration)
-            if voice:
-                voice.started(name)
         self.start = self.clock()
 
     def checked_state(self):

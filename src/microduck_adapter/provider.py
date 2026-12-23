@@ -5,7 +5,7 @@ from threading import Lock
 
 from behavior_adapter import schemas
 
-from .expressions import EXPRESSIONS, Voice
+from .expressions import EXPRESSIONS
 from .ipc import connect
 from .skills import SKILLS
 from .motion import POSTURES, WALK, Motion, OutputGuard, claims
@@ -32,22 +32,20 @@ class Session:
     def start(self, name, arguments):
         if self.closed or name not in NAMES:
             raise ValueError("Inactive session or unknown operation")
-        if self.provider.voice.current() or (self.active and self.active.status == "running"):
+        if self.active and self.active.status == "running":
             raise RuntimeError("Microduck output busy")
         robot = self.current()
         self.provider.guard.confirm_release(robot)
         # Install the guard before dispatch, even if start loses its reply.
         self.provider.guard = OutputGuard()
-        self.active = Motion(robot, name, arguments, voice=self.provider.voice, guard=self.provider.guard)
+        self.active = Motion(robot, name, arguments, guard=self.provider.guard)
         return self.active
 
 
 class DuckProvider:
-    def __init__(self, viewer_port=None, *, connection=connect):
-        self.viewer_port = viewer_port
+    def __init__(self, *, connection=connect):
         self.connection = connection
         self.lock = Lock()
-        self.voice = Voice()
         self.guard = OutputGuard()
 
     def describe(self):
@@ -56,7 +54,7 @@ class DuckProvider:
             for name in NAMES
         }
         operations["walk"].update(input="walk.v1", parameters=WALK)
-        description = {
+        return {
             "version": 1, "robot_id": "microduck", "provider": "duck",
             "resources": ["duck.head", "duck.legs", "duck.voice", "duck.state"],
             "streams": {"duck.state": {"output": "microduck-state.v1", "role": "state",
@@ -64,13 +62,6 @@ class DuckProvider:
                                        "claims": {"duck.state": "read"}}},
             "operations": operations,
         }
-        if self.viewer_port:
-            description["visualizations"] = [{
-                "id": "microduck", "type": "embed", "title": "Microduck · MuJoCo",
-                "placement": "primary", "url": f"http://127.0.0.1:{self.viewer_port}/",
-                "hint": "Drag to orbit, scroll to zoom, double-click to reset",
-            }]
-        return description
 
     @contextmanager
     def open(self):

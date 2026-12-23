@@ -1,6 +1,6 @@
 # Microduck adapter
 
-Connect one local [Microduck simulator](https://github.com/pollen-robotics/microduck/blob/main/docs/robot/simulation.md) to Behavior Studio on Linux. Pollen's `robotd` drives the duck at 50 Hz. The adapter sends motion intents over the simulator's Unix socket, subscribes to robot state and serves a read-only view of the simulated body. It has no physical robot mode.
+Connect one local [Microduck simulator](https://github.com/pollen-robotics/microduck/blob/main/docs/robot/simulation.md) to Behavior Studio on Linux. Pollen's `robotd` drives the duck at 50 Hz. The adapter sends motion intents over the simulator's Unix socket and subscribes to robot state. Watch the simulation in the native MuJoCo window and use Studio for controls and the behavior trace. It has no physical robot mode.
 
 ## Setup
 
@@ -49,7 +49,7 @@ Leave the process running after `READY microduck/companion`. In PowerShell, from
 uv run --locked behaviors serve microduck/companion
 ```
 
-Open [Studio](http://127.0.0.1:8765/) once the controller is ready. The Windows controller connects to the WSL adapter on localhost port 8764. The browser accesses the WSL viewer on port 8766. WSLg supplies PulseAudio. Stop the controller with Ctrl+C before stopping the WSL launcher. To use the apartment, prefix the WSL command with `DUCK_SIM_SCENE=apartment`.
+Open [Studio](http://127.0.0.1:8765/) once the controller is ready. The Windows controller connects to the WSL adapter on localhost port 8764. WSLg displays the native window and supplies PulseAudio. Stop the controller with Ctrl+C before stopping the WSL launcher. To use the apartment, prefix the WSL command with `DUCK_SIM_SCENE=apartment`.
 
 ### All services on Linux
 
@@ -61,7 +61,7 @@ cd "$controller"
 bash "$adapter/studio.sh"
 ```
 
-Open [Behavior Studio](http://127.0.0.1:8765/) and try **Stand** followed by **Happy hop**. The duck settles for a second, then runs Happy Hop for 2.1 seconds. This simulator lacks the model's one-step action delay, so expect several small hops. **Neutral** stops a walk immediately and waits for a committed hop to finish. Use **Sit** to rest. Ctrl+C stops the local session. Set `DUCK_SIM_VIEWER=1` for the additional native window. Use the default single-duck configuration and backlash scene. The embedded view is a reconstruction using the simulated trunk pose and actuator angles, with passive joint play omitted.
+Open [Behavior Studio](http://127.0.0.1:8765/) and try **Stand** followed by **Happy hop**. The duck settles for a second, then runs Happy Hop for 2.1 seconds. This simulator lacks the model's one-step action delay, so expect several small hops. **Neutral** stops a walk immediately and waits for a committed hop to finish. Use **Sit** to rest. Ctrl+C stops the local session. Use the default single-duck configuration and backlash scene.
 
 ### Talk to the duck
 
@@ -73,11 +73,11 @@ The [laptop provider](src/microduck_adapter/audio.py) uses the same 24 kHz Pulse
 
 Run `DUCK_SIM_SCENE=apartment bash "$adapter/studio.sh"` from the controller checkout to use the furnished world. Leave the variable unset for the flat training floor. The launcher checks the SHA-256 of [Pollen's archived layout](https://github.com/pollen-robotics/microduck_rl/blob/96a6d9b4b4947d7d96ab5957dfef2029bbb77a73/src/mjlab_microduck/robot/microduck/apartment.xml) before creating a combined XML in the adapter cache. It uses the current backlash robot and keyframes, replaces the flat ground with the apartment floors and excludes movable props that the body socket cannot report.
 
-The viewer can follow the duck, show a floor plan, reconstruct an upright head view or display the simulated time-of-flight grid. These read-only views are independent of the control subscription. A moving image can show autonomous balance and idle head movements even during telemetry loss. The adapter invalidates the failed session, logs the cause and reconnects with bounded backoff. It never retries a motion on new sockets.
+The native MuJoCo window opens by default for both launch modes. Set `DUCK_SIM_VIEWER=0` for a headless run. Closing the native window ends the simulated body. A moving image can show autonomous balance and idle head movements even during telemetry loss. The adapter invalidates the failed session, logs the cause and reconnects with bounded backoff. It never retries a motion on new sockets.
 
 ### Expressions and sound
 
-Choose **Sound off** in the viewer to turn on browser playback. Try **Curious chirp**, **Laugh** and **Cheer**. The viewer plays the WAV that `robotd` generated for this duck, starting at the current point in the animation. Leave browser playback off if the simulator is already audible through the system speakers. The switch controls only the viewer. Voice conversation uses the laptop audio devices independently.
+Try **Curious chirp**, **Laugh** and **Cheer**. Native calls use the simulator host audio output. Voice conversation uses the laptop audio provider independently.
 
 Use the matching controller profile. The adapter exposes `happy_hop` and `curious_chirp` in place of the old `excited` and `curious` operations. It sends the original `happy-hop` policy and `curious` timeline names to `robotd`.
 
@@ -93,9 +93,9 @@ If the controller disconnects during a committed motion, the adapter keeps the o
 
 ### Separate processes
 
-To run the components separately, start `DUCK_SIM_RL="$PWD/../microduck_rl" ../microduck/scripts/duck-sim` from here. Run `.venv/bin/python -m microduck_adapter serve` here and `.venv/bin/behaviors serve microduck/companion` in the controller checkout. Use `--no-viewer` on the adapter to skip the embedded view. Stop the controller and adapter before running `../microduck/scripts/duck-sim down`.
+To run the components separately, start `DUCK_SIM_RL="$PWD/../microduck_rl" ../microduck/scripts/duck-sim` from here. Run `.venv/bin/python -m microduck_adapter serve` here and `.venv/bin/behaviors serve microduck/companion` in the controller checkout. Stop the controller and adapter before running `../microduck/scripts/duck-sim down`.
 
-The adapter connects to `~/.cache/duck-sim/duck-a.sock`. Only the viewer reads from port 7801. Ports 8764, 8765 and 8766 serve the adapter, Studio and viewer on loopback. Restart all three if the simulator restarts. Avoid driving the same duck from other clients during Studio runs.
+The adapter connects to `~/.cache/duck-sim/duck-a.sock`. The simulator uses port 7801 internally. The adapter and Studio use loopback ports 8764 and 8765 respectively. Restart both if the simulator restarts. Avoid driving the same duck from other clients during Studio runs.
 
 ## Verify
 
