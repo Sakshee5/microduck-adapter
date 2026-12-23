@@ -90,8 +90,8 @@ class PlaybackTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "did not reach"):
             sit.poll()
 
-    def test_excited_waits_for_stand_then_tracks_one_hop_skill(self):
-        motion = self.start("excited")
+    def test_happy_hop_waits_for_stand_then_tracks_one_hop_skill(self):
+        motion = self.start("happy_hop")
         trigger = call("do", skill="happy-hop")
         self.now = 0.9
         motion.poll()
@@ -101,17 +101,19 @@ class PlaybackTests(unittest.TestCase):
         self.assertEqual(motion.poll()["status"], "running")
         self.state["policy"] = "happy-hop"
         self.assertEqual(motion.poll()["status"], "running")
-        self.now += skills.MODELS["excited"].duration + 0.2
+        self.now += skills.MODELS["happy_hop"].duration + 0.2
         self.state["policy"] = "walk"
-        self.assertEqual(motion.poll()["status"], "completed")
+        receipt = motion.poll()
+        self.assertEqual(receipt["status"], "completed")
+        self.assertEqual(receipt["result"]["action"], "happy_hop")
         self.assertEqual(self.robot.command.mock_calls.count(trigger), 1)
 
     def test_no_hop_while_seated_or_moving(self):
         self.state["policy"] = "sit"
         with self.assertRaisesRegex(RuntimeError, "Stand"):
-            self.start("excited")
+            self.start("happy_hop")
         self.state["policy"] = "walk"
-        motion = self.start("excited")
+        motion = self.start("happy_hop")
         self.state["move"]["applied"][0] = 0.1
         self.now = 1
         with self.assertRaisesRegex(RuntimeError, "still moving"):
@@ -120,7 +122,7 @@ class PlaybackTests(unittest.TestCase):
 
     def test_missing_or_stalled_hop_fails(self):
         for policy, error in (("walk", "did not start"), ("happy-hop", "did not finish")):
-            motion = self.start("excited")
+            motion = self.start("happy_hop")
             self.now += 1
             motion.poll()
             self.state["policy"] = policy
@@ -130,9 +132,9 @@ class PlaybackTests(unittest.TestCase):
             self.assertEqual(motion.status, "failed")
 
     def test_hop_cancel_before_and_after_trigger(self):
-        self.start("excited").cancel()
+        self.start("happy_hop").cancel()
         self.assertNotIn(call("do", skill="happy-hop"), self.robot.command.mock_calls)
-        motion = self.start("excited")
+        motion = self.start("happy_hop")
         self.now = 1
         self.assertTrue(motion.poll()["committed"])
         with self.assertRaisesRegex(RuntimeError, "committed"):
@@ -160,6 +162,14 @@ class PlaybackTests(unittest.TestCase):
                 self.state["policy"] = "walk"
                 self.now += 0.2
                 self.assertEqual(motion.poll()["status"], "completed")
+
+    def test_curious_chirp_uses_native_curious_timeline(self):
+        motion = self.start("curious_chirp")
+        self.robot.command.assert_called_with("do", skill="curious")
+        self.now = 3.1
+        receipt = motion.poll()
+        self.assertEqual(receipt["status"], "completed")
+        self.assertEqual(receipt["result"]["action"], "curious_chirp")
 
     def test_all_native_expressions_wait_for_last_keyframe(self):
         self.assertEqual(len(EXPRESSIONS), 13)
@@ -210,7 +220,7 @@ class PlaybackTests(unittest.TestCase):
             walk = session.start("walk", {})
             walk.poll()
             with self.assertRaisesRegex(RuntimeError, "busy"):
-                session.start("excited", {})
+                session.start("happy_hop", {})
             with self.assertRaisesRegex(RuntimeError, "already open"):
                 with self.provider.open():
                     self.fail()
@@ -232,7 +242,7 @@ class SkillSetupTests(unittest.TestCase):
     @patch.object(skills, "urlopen")
     def test_only_cache_verified_model_and_recheck_on_reuse(self, download):
         with TemporaryDirectory() as folder:
-            model = replace(skills.MODELS["excited"], sha256=sha256(b"model").hexdigest())
+            model = replace(skills.MODELS["happy_hop"], sha256=sha256(b"model").hexdigest())
             path = Path(folder) / "model.onnx"
             download.side_effect = [BytesIO(b"bad"), BytesIO(b"model")]
             with self.assertRaisesRegex(RuntimeError, "checksum"):

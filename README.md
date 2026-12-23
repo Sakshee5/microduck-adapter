@@ -40,7 +40,7 @@ cd "$controller"
 bash "$adapter/studio.sh"
 ```
 
-Open [Behavior Studio](http://127.0.0.1:8765/) and try **Stand** followed by **Excited**. The duck settles for a second, then runs Happy Hop for 2.1 seconds. This simulator lacks the model's one-step action delay, so expect several small hops. **Neutral** stops a walk immediately and waits for a committed hop to finish. Use **Sit** to rest. Ctrl+C stops the local session. Set `DUCK_SIM_VIEWER=1` for the additional native window. Use the default single-duck configuration and backlash scene. The embedded view is a reconstruction using the simulated trunk pose and actuator angles, with passive joint play omitted.
+Open [Behavior Studio](http://127.0.0.1:8765/) and try **Stand** followed by **Happy hop**. The duck settles for a second, then runs Happy Hop for 2.1 seconds. This simulator lacks the model's one-step action delay, so expect several small hops. **Neutral** stops a walk immediately and waits for a committed hop to finish. Use **Sit** to rest. Ctrl+C stops the local session. Set `DUCK_SIM_VIEWER=1` for the additional native window. Use the default single-duck configuration and backlash scene. The embedded view is a reconstruction using the simulated trunk pose and actuator angles, with passive joint play omitted.
 
 ### Talk to the duck
 
@@ -56,7 +56,9 @@ The viewer can follow the duck, show a floor plan, reconstruct an upright head v
 
 ### Expressions and sound
 
-Choose **Sound off** in the viewer to turn on browser playback. Try **Curious**, **Laugh** and **Cheer**. The viewer plays the WAV that `robotd` generated for this duck, starting at the current point in the animation. Leave browser playback off if the simulator is already audible through the system speakers. The switch controls only the viewer. Voice conversation uses the laptop audio devices independently.
+Choose **Sound off** in the viewer to turn on browser playback. Try **Curious chirp**, **Laugh** and **Cheer**. The viewer plays the WAV that `robotd` generated for this duck, starting at the current point in the animation. Leave browser playback off if the simulator is already audible through the system speakers. The switch controls only the viewer. Voice conversation uses the laptop audio devices independently.
+
+Use the matching controller profile. The adapter exposes `happy_hop` and `curious_chirp` in place of the old `excited` and `curious` operations. It sends the original `happy-hop` policy and `curious` timeline names to `robotd`.
 
 All 13 [Pollen expressions](https://github.com/pollen-robotics/microduck/tree/main/robotd/emotions) claim the head, legs and voice together. **Cheer** uses Pollen's `excited` timeline. **Devastated** ends seated. Expression timing follows the final keyframe in the pinned release because the state stream only reports the underlying balance policy.
 
