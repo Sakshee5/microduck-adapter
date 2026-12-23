@@ -6,6 +6,8 @@ Connect one local [Microduck simulator](https://github.com/pollen-robotics/micro
 
 Use Bash with Rust, Python 3.12, uv and a working OpenGL display. Put this checkout, `microduck` and `microduck_rl` beside one another. The controller can live in a separate worktree. Set `controller` to the absolute path of the checkout with the Microduck profile.
 
+Native expressions use `aplay -D default`. On Ubuntu install the player and PulseAudio plugin with `sudo apt install alsa-utils libasound2-plugins`. On WSLg without a sound card or custom ALSA configuration, `studio.sh` selects the PulseAudio default for the simulator only. If you launch `duck-sim` directly, configure ALSA's default device to reach your speakers.
+
 From the adapter checkout, with fresh sibling directories:
 
 ```bash
@@ -77,11 +79,11 @@ The native MuJoCo window opens by default for both launch modes. Set `DUCK_SIM_V
 
 ### Expressions and sound
 
-Try **Curious chirp**, **Laugh** and **Cheer**. Native calls use the simulator host audio output. Voice conversation uses the laptop audio provider independently.
+Try **Curious chirp**, **Laugh** and **Cheer**. The simulator plays native calls through the same speaker as the laptop audio provider. The companion profile lets each voiced expression borrow `audio.output` from `voice_session_live`. The session keeps listening and discards speech audio during the loan. Silent movements leave the speaker available for conversation.
 
 Use the matching controller profile. The adapter exposes `happy_hop` and `curious_chirp` in place of the old `excited` and `curious` operations. It sends the original `happy-hop` policy and `curious` timeline names to `robotd`.
 
-All 13 [Pollen expressions](https://github.com/pollen-robotics/microduck/tree/main/robotd/emotions) claim the head, legs and voice together. **Cheer** uses Pollen's `excited` timeline. **Devastated** ends seated. Expression timing follows the final keyframe in the pinned release because the state stream only reports the underlying balance policy.
+All 13 [Pollen expressions](https://github.com/pollen-robotics/microduck/tree/main/robotd/emotions) claim the head, legs and speaker together. **Cheer** uses Pollen's `excited` timeline. **Devastated** ends seated. Expression timing follows the final keyframe in the pinned release because the state stream only reports the underlying balance policy.
 
 ### Motion policies
 
