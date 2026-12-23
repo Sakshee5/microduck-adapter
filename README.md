@@ -26,7 +26,9 @@ uv pip install --no-deps -e ../microduck_rl
 (cd "$controller" && uv sync --locked)
 ```
 
-The simulator-only install skips the training stack. The adapter uses the upstream joint order and scene files directly. Keep both editable checkouts available. The first launch builds the Rust daemons and downloads the official v12 policies to `~/.cache/duck-sim`. The adapter caches six community ONNX policies in `~/.cache/microduck-adapter` and checks each SHA-256 before registration. The [model list](src/skills.py) pins the authors, revisions, commands and timing. The simulator can tip over while reloading policies. The launcher waits for balance before opening Studio.
+If you installed the adapter before the move to `src/microduck_adapter/`, refresh the editable install from the adapter checkout with `uv pip install --no-deps --reinstall -e .`.
+
+The simulator-only install skips the training stack. The adapter uses the upstream joint order and scene files directly. Keep both editable checkouts available. The first launch builds the Rust daemons and downloads the official v12 policies to `~/.cache/duck-sim`. The adapter caches six community ONNX policies in `~/.cache/microduck-adapter` and checks each SHA-256 before registration. The [model list](src/microduck_adapter/skills.py) pins the authors, revisions, commands and timing. The simulator can tip over while reloading policies. The launcher waits for balance before opening Studio.
 
 ## Run
 
@@ -46,7 +48,7 @@ Open [Behavior Studio](http://127.0.0.1:8765/) and try **Stand** followed by **H
 
 Once ready, try “Can you cheer for me?” or “Show me a little hop.”
 
-The [laptop provider](src/audio.py) uses the same 24 kHz PulseAudio implementation as TurtleBot. Use `pactl info` to check the default source and sink. If you only see `auto_null` and its monitor, connect an audio device before launching the companion.
+The [laptop provider](src/microduck_adapter/audio.py) uses the same 24 kHz PulseAudio implementation as TurtleBot. Use `pactl info` to check the default source and sink. If you only see `auto_null` and its monitor, connect an audio device before launching the companion.
 
 ### Scene and telemetry
 
@@ -67,6 +69,8 @@ All 13 [Pollen expressions](https://github.com/pollen-robotics/microduck/tree/ma
 Use the default legged scene. The walking policy supplies standing and recovery. The other stock skills are Sit, Stand, Ground Pick and both kicks. The community policies are [Happy Hop](https://huggingface.co/joanfox/microduck-happy-hop), [Flamingo](https://huggingface.co/RemiFabre/microduck-flamingo-cycle), [Mad Spin](https://huggingface.co/bluepanda/mad-spin), [Moonwalk](https://huggingface.co/fffiloni/microduck-moonwalk-backward-55e6af), [Polite Bow](https://huggingface.co/fffiloni/microduck-polite-bow-b1d864) and [Running](https://huggingface.co/zhoumiaosen/microduck-running). Running uses a short reduced-scale burst because longer, faster trials fell in this scene. Spins and runs can drift.
 
 Skills start with a second of zero commands. The adapter waits for the skill, any braking or lowering phase and the return to the walking policy. Stopping a walk or cancelling a trick during preparation is immediate. Once a native timeline, posture transition or skill starts, the adapter reports `committed`. The controller keeps the run in finalization and holds its claims until the duck settles.
+
+If the controller disconnects during a committed motion, the adapter keeps the outputs busy until the settling interval has passed and fresh telemetry shows the expected policy. A lost dispatch reply gets the same protection. If a stop fails, the next motion request must get a stop acknowledgement first. The adapter never replays the interrupted motion. These checks persist across client reconnects for the lifetime of the adapter process.
 
 ### Separate processes
 

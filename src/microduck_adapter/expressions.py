@@ -31,7 +31,7 @@ def sound_path(name):
     voice = root / "robotd/emotion-voice" / seed / f"{clip}.wav"
     if seed.isdecimal() and voice.is_file():
         return voice
-    return Path(__file__).resolve().parents[2] / "microduck/robotd/emotions" / f"{clip}.wav"
+    return Path(__file__).resolve().parents[3] / "microduck/robotd/emotions" / f"{clip}.wav"
 
 
 class Voice:
