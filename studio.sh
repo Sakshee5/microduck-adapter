@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Run from a controller checkout. Own only processes this invocation starts.
 set -euo pipefail
-profile=${1:-sim}
-if [[ "$profile" != sim && "$profile" != companion ]] || (( $# > 1 )); then
-    echo "Usage: studio.sh [sim|companion]" >&2
+if (( $# > 1 )) || [[ "${1-companion}" != companion ]]; then
+    echo "Usage: studio.sh [companion]" >&2
     exit 1
 fi
 adapter=$(cd "$(dirname "$0")" && pwd)
@@ -11,7 +10,7 @@ sim="$adapter/../microduck/scripts/duck-sim"
 export DUCK_SIM_RL="$adapter/../microduck_rl"
 export DUCK_SIM_VIEWER="${DUCK_SIM_VIEWER:-0}"
 
-if [[ ! -f profiles/microduck/$profile.yaml || ! -x .venv/bin/behaviors || ! -x "$adapter/.venv/bin/python" ]]; then
+if [[ ! -f profiles/microduck/companion.yaml || ! -x .venv/bin/behaviors || ! -x "$adapter/.venv/bin/python" ]]; then
     echo "Run from the configured controller checkout. See the adapter README for setup." >&2
     exit 1
 fi
@@ -40,14 +39,15 @@ cleanup() {
     fi
     "$sim" down
 }
+echo "Microduck companion starts voice and streams microphone audio to OpenAI. Press Ctrl+C to stop."
 trap cleanup EXIT
 "$sim" up
-"$adapter/.venv/bin/python" -m microduck_adapter serve --config "$profile" &
+"$adapter/.venv/bin/python" -m microduck_adapter serve &
 bridge=$!
 for attempt in {1..1500}; do
     kill -0 "$bridge" 2>/dev/null || exit 1
     if .venv/bin/python -c 'import socket; socket.create_connection(("127.0.0.1", 8764), .2).close()' 2>/dev/null; then
-        .venv/bin/behaviors serve "microduck/$profile"
+        .venv/bin/behaviors serve microduck/companion
         exit
     fi
     sleep .1

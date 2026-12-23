@@ -30,7 +30,9 @@ The simulator-only install skips the training stack. The adapter uses the upstre
 
 ## Run
 
-From the adapter checkout:
+Set `OPENAI_API_KEY` in the controller environment or its local `.env` file. Select the laptop microphone and speakers in PulseAudio. The companion profile starts `voice_session_live` automatically and streams the default microphone to OpenAI. API charges can apply. Closing Studio leaves voice running. Stop the launcher with Ctrl+C to release audio.
+
+From the adapter checkout, run
 
 ```bash
 adapter=$PWD
@@ -42,11 +44,9 @@ Open [Behavior Studio](http://127.0.0.1:8765/) and try **Stand** followed by **E
 
 ### Talk to the duck
 
-Set `OPENAI_API_KEY` in the controller environment or its local `.env` file. Select the laptop microphone and speakers in PulseAudio, then run `DUCK_SIM_SCENE=apartment bash "$adapter/studio.sh" companion` from the controller checkout. Once ready, try “Can you cheer for me?” or “Show me a little hop.”
+Once ready, try “Can you cheer for me?” or “Show me a little hop.”
 
-The companion launches the controller's standard `voice_session` in the background. The [laptop provider](src/audio.py) uses the same 24 kHz PulseAudio implementation as TurtleBot. The default microphone streams to OpenAI while the profile runs and API charges can apply. Closing Studio leaves voice running. Stop the launcher with Ctrl+C to release audio, or use the default sim profile for manual control. The viewer's sound switch controls native expression calls separately.
-
-For separate processes, pair `microduck_adapter serve --config companion` with `behaviors serve microduck/companion`. Use `pactl info` to check the default source and sink. If you only see `auto_null` and its monitor, connect an audio device before launching the companion.
+The [laptop provider](src/audio.py) uses the same 24 kHz PulseAudio implementation as TurtleBot. Use `pactl info` to check the default source and sink. If you only see `auto_null` and its monitor, connect an audio device before launching the companion.
 
 ### Scene and telemetry
 
@@ -56,7 +56,7 @@ The viewer can follow the duck, show a floor plan, reconstruct an upright head v
 
 ### Expressions and sound
 
-Choose **Sound off** in the viewer to turn on browser playback. Try **Curious**, **Laugh** and **Cheer**. The viewer plays the WAV that `robotd` generated for this duck, starting at the current point in the animation. Leave browser playback off if the simulator is already audible through the system speakers. The switch controls only the viewer. The default sim profile uses no microphone or speech service.
+Choose **Sound off** in the viewer to turn on browser playback. Try **Curious**, **Laugh** and **Cheer**. The viewer plays the WAV that `robotd` generated for this duck, starting at the current point in the animation. Leave browser playback off if the simulator is already audible through the system speakers. The switch controls only the viewer. Voice conversation uses the laptop audio devices independently.
 
 All 13 [Pollen expressions](https://github.com/pollen-robotics/microduck/tree/main/robotd/emotions) claim the head, legs and voice together. **Cheer** uses Pollen's `excited` timeline. **Devastated** ends seated. Expression timing follows the final keyframe in the pinned release because the state stream only reports the underlying balance policy.
 
@@ -68,7 +68,7 @@ Skills start with a second of zero commands. The adapter waits for the skill, an
 
 ### Separate processes
 
-To run the components separately, start `DUCK_SIM_RL="$PWD/../microduck_rl" ../microduck/scripts/duck-sim` from here. Run `.venv/bin/python -m microduck_adapter serve` here and `.venv/bin/behaviors serve microduck/sim` in the controller checkout. Use `--no-viewer` on the adapter to skip the embedded view. Stop the controller and adapter before running `../microduck/scripts/duck-sim down`.
+To run the components separately, start `DUCK_SIM_RL="$PWD/../microduck_rl" ../microduck/scripts/duck-sim` from here. Run `.venv/bin/python -m microduck_adapter serve` here and `.venv/bin/behaviors serve microduck/companion` in the controller checkout. Use `--no-viewer` on the adapter to skip the embedded view. Stop the controller and adapter before running `../microduck/scripts/duck-sim down`.
 
 The adapter connects to `~/.cache/duck-sim/duck-a.sock`. Only the viewer reads from port 7801. Ports 8764, 8765 and 8766 serve the adapter, Studio and viewer on loopback. Restart all three if the simulator restarts. Avoid driving the same duck from other clients during Studio runs.
 
@@ -77,6 +77,5 @@ The adapter connects to `~/.cache/duck-sim/duck-a.sock`. Only the viewer reads f
 From here, run `.venv/bin/python -m unittest discover -s tests`. To refresh the inventory after a change:
 
 ```bash
-.venv/bin/python -m microduck_adapter check --output "$controller/profiles/microduck/sim.manifest.json"
-.venv/bin/python -m microduck_adapter check --config companion --output "$controller/profiles/microduck/companion.manifest.json"
+.venv/bin/python -m microduck_adapter check --output "$controller/profiles/microduck/companion.manifest.json"
 ```
