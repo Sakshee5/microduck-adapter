@@ -3,7 +3,7 @@
 from contextlib import nullcontext
 from io import BytesIO
 from threading import Event
-from time import monotonic
+from time import monotonic, sleep
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
@@ -51,17 +51,24 @@ class SoccerTests(TestCase):
         self.addCleanup(game.cancel)
         return game
 
-    def test_kick_switches_off_and_waits_for_balance(self):
+    def test_game_continues_through_kicks_and_search_until_cancelled(self):
         game = self.start()
-        self.state["policy"] = "kick_right"
-        self.assertTrue(game.stopped.wait(1))
+        for policy in ("kick_right", "kick_left"):
+            self.state["policy"] = policy
+            deadline = monotonic() + .5
+            while not game.committed and monotonic() < deadline:
+                sleep(.01)
+            self.assertTrue(game.poll()["committed"])
+            self.state["soccer"].update(ball={"seen": False}, target_m=None)
+            self.state["policy"] = "walk"
+            while game.committed and monotonic() < deadline:
+                sleep(.01)
+            self.assertFalse(game.committed)
+            self.assertEqual(game.poll()["status"], "running")
+            self.off.assert_not_called()
         self.robot.command.assert_called_once_with("soccer", active=True, autonomous=True)
+        game.cancel()
         self.off.assert_called_once()
-        self.assertTrue(game.poll()["committed"])
-        self.state.pop("soccer")
-        self.state["policy"] = "walk"
-        self.guard.until = 0
-        self.assertEqual(game.poll()["status"], "completed")
 
     def test_cancel_and_client_disconnect_disable_mode(self):
         game = self.start()

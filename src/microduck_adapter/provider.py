@@ -10,8 +10,9 @@ from .ipc import connect
 from .skills import SKILLS
 from .motion import POSTURES, WALK, Motion, OutputGuard, claims
 from .soccer import Soccer
+from .wander import Wander
 
-NAMES = ("walk", *POSTURES, *SKILLS, *EXPRESSIONS)
+NAMES = ("walk", *POSTURES, *SKILLS, *EXPRESSIONS, "play_soccer", "wander")
 
 
 class Session:
@@ -29,8 +30,7 @@ class Session:
             raise ValueError("Inactive session or unknown stream")
         stamp, state = self.current().latest()
         observation = {key: state[key] for key in ("policy", "move", "head", "safety", "odom", "loop")}
-        if self.provider.soccer:
-            observation["soccer"] = state.get("soccer")
+        observation["soccer"] = state.get("soccer")
         return stamp, observation
 
     def start(self, name, arguments):
@@ -44,6 +44,8 @@ class Session:
         self.provider.guard = OutputGuard()
         if name == "play_soccer":
             self.active = Soccer(robot, arguments, self.provider.guard)
+        elif name == "wander":
+            self.active = Wander(robot, arguments, self.provider.guard)
         else:
             self.active = Motion(robot, name, arguments, guard=self.provider.guard)
         return self.active
@@ -51,7 +53,6 @@ class Session:
 
 class DuckProvider:
     def __init__(self, *, connection=connect, soccer=False):
-        self.soccer = soccer
         self.names = ("walk", *POSTURES, "kick_left", "kick_right", "play_soccer") if soccer else NAMES
         self.connection = connection
         self.lock = Lock()

@@ -1,4 +1,4 @@
-"""One supervised kick. robot.soccer is a latched mode, even if the client vanishes."""
+"""Supervise repeated kicks. robot.soccer stays latched even if the client vanishes."""
 
 import logging
 from math import hypot
@@ -62,34 +62,49 @@ class Soccer:
             self.stopped.set()
 
     def play(self):
-        acquired = False
+        approach = None
+        observing = False
+        last_kick = 0
+        settle_until = 0
         while not self.cancelled.wait(0.025):
             now = monotonic()
             if now - self.last_poll > 1:
                 raise RuntimeError("Soccer controller stopped polling")
-            if now - self.start > 20:
-                raise RuntimeError("Timed out lining up the kick")
             _, state = self.robot.latest()
             game = state.get("soccer") or {}
-            if game.get("kicks", 0) or state["policy"] in ("kick_left", "kick_right"):
-                self.committed = True
-                return
-            check_state(state)
-            if state["policy"] != "walk":
+            policy = state["policy"]
+            kicking = policy in ("kick_left", "kick_right")
+            if game.get("kicks", 0) > last_kick:
+                last_kick = game["kicks"]
+                settle_until = now + 0.5 + SKILL_SETTLE
+                approach = None
+            self.committed = kicking or now < settle_until
+            check_state(state, policy if kicking else None)
+            if not kicking and policy != "walk":
                 raise RuntimeError("Soccer interrupted")
-            x, y = state["odom"]["position"][:2]
-            if hypot(x - self.origin[0], y - self.origin[1]) > 1.25:
-                raise RuntimeError("Soccer approach exceeded the apartment play distance")
             if not game.get("autonomous"):
-                if acquired or now - self.start > 1:
+                if now - self.start > 1:
                     raise RuntimeError("Soccer mode unavailable")
                 continue
-            if acquired and not game.get("ball"):
+            # A fresh negative observation is normal during a search. Missing
+            # observations indicate a stalled camera, even between games.
+            if game.get("ball"):
+                observing = True
+            elif observing or now - self.start > 2:
                 raise RuntimeError("Soccer camera stopped reporting")
-            if game.get("target_m") is not None:
-                acquired = True
-            elif acquired or now - self.start > 2:
-                raise RuntimeError("Lost the ball or camera: " + game.get("camera", "offline"))
+            if game.get("target_m") is None or self.committed:
+                approach = None
+                self.origin = None
+                continue
+            x, y = state["odom"]["position"][:2]
+            if approach is None:
+                approach = now
+                if self.origin is None:
+                    self.origin = x, y
+            if now - approach > 20:
+                raise RuntimeError("Timed out lining up the kick")
+            if hypot(x - self.origin[0], y - self.origin[1]) > 1.25:
+                raise RuntimeError("Soccer approach exceeded the apartment play distance")
 
     def cancel(self):
         if self.status != "running":
@@ -97,8 +112,8 @@ class Soccer:
         self.cancelled.set()
         if not self.stopped.wait(2) or self.guard.until == float("inf"):
             raise RuntimeError("Soccer stop unconfirmed")
-        if not self.committed:
-            self.status = "cancelled"
+        self.status = "cancelled"
+        self.committed = False
 
     def poll(self):
         self.last_poll = monotonic()

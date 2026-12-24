@@ -35,10 +35,7 @@ The simulator-only install skips the training stack. The adapter uses the upstre
 
 ## Camera and automatic soccer
 
-Use the same pinned checkouts as above. The `soccer` profile starts a single simulated
-duck in the living room with a 70 mm, 15 g purple ball. It uses the stock walking and
-kick policies and has no voice session. On Ubuntu 24.04 install the media dependencies
-and build the Rust WebRTC plugin once. Skip the clone if the checkout already exists.
+Both profiles start the simulated duck in the living room with a 70 mm, 15 g purple ball. Use `companion` for voice, expressions, Wander and automatic play. The smaller `soccer` profile runs the camera and stock motion policies without voice or an API key. On Ubuntu 24.04 install the media dependencies and build the Rust WebRTC plugin once. Skip the clone if the checkout already exists.
 
 ```bash
 sudo apt update
@@ -61,11 +58,11 @@ BGR frames for Studio and native ball sightings for the encounter detector. Came
 startup failures are logged in `~/.cache/duck-sim/duck-a-media.log`. Use
 `DUCK_SIM_VIEWER=0` to keep only the Studio view if the physics loop falls behind.
 
-The controller starts a game automatically on a sustained sighting. The adapter
-switches autonomous soccer off after one kick, on cancellation, lost tracking, stale
-telemetry, missed polling, displacement over 1.25 m or a 20 second timeout. A kick
-attempt does not confirm contact. Supervise play in the open area because soccer has
-no obstacle avoidance. Restart the launcher to reset the ball.
+After 0.35 seconds of visibility, the controller starts an ongoing game. Pollen's soccer mode approaches, kicks and searches for the ball again. Cancel the run in Studio or ask Companion to stop soccer. A committed kick finishes first. Automatic play rearms after three seconds of observed absence following the game. Request Play soccer to start sooner with the ball in view.
+
+The adapter disables autonomous soccer on cancellation, lost camera observations, stale telemetry, missed polling or an approach exceeding 1.25 m of displacement or 20 seconds. A kick attempt does not confirm contact. Supervise play because soccer has no obstacle avoidance. Restart the launcher to reset the ball.
+
+In Companion, request Wander by voice or Studio. It picks short legs and turns locally using odometry and the simulated 8×8 ToF stream. It yields to foreground movements and resumes when standing and free. Cancel Wander separately to end exploration. This is local steering with limited visibility. It cannot plan paths through rooms or guarantee avoiding obstacles or stairs.
 
 ## Run the voice companion
 
@@ -85,7 +82,7 @@ Leave the process running after `READY microduck/companion`. In PowerShell, from
 uv run --locked behaviors serve microduck/companion
 ```
 
-Open [Studio](http://127.0.0.1:8765/) once the controller is ready. The Windows controller connects to the WSL adapter on localhost port 8764. WSLg displays the native window and supplies PulseAudio. Stop the controller with Ctrl+C before stopping the WSL launcher. To use the apartment, prefix the WSL command with `DUCK_SIM_SCENE=apartment`.
+Open [Studio](http://127.0.0.1:8765/) once the controller is ready. The Windows controller connects to the WSL adapter on localhost port 8764. WSLg displays the native window and supplies PulseAudio. Stop the controller with Ctrl+C before stopping the WSL launcher.
 
 ### All services on Linux
 
@@ -107,7 +104,7 @@ The [laptop provider](src/microduck_adapter/audio.py) uses the same 24 kHz Pulse
 
 ### Scene and telemetry
 
-Run `DUCK_SIM_SCENE=apartment bash "$adapter/studio.sh"` from the controller checkout to use the furnished world. Leave the variable unset for the flat training floor. The launcher checks the SHA-256 of [Pollen's archived layout](https://github.com/pollen-robotics/microduck_rl/blob/96a6d9b4b4947d7d96ab5957dfef2029bbb77a73/src/mjlab_microduck/robot/microduck/apartment.xml) before creating a combined XML in the adapter cache. It uses the current backlash robot and keyframes, replaces the flat ground with the apartment floors and excludes movable props that the body socket cannot report.
+The furnished apartment with a ball is the default. Use `DUCK_SIM_SCENE=backlash` for the flat training floor. The launcher checks the SHA-256 of [Pollen's archived layout](https://github.com/pollen-robotics/microduck_rl/blob/96a6d9b4b4947d7d96ab5957dfef2029bbb77a73/src/mjlab_microduck/robot/microduck/apartment.xml) before combining its static geometry with the current backlash robot and the soccer ball.
 
 The native MuJoCo window opens by default for both launch modes. Set `DUCK_SIM_VIEWER=0` for a headless run. Closing the native window ends the simulated body. A moving image can show autonomous balance and idle head movements even during telemetry loss. The adapter invalidates the failed session, logs the cause and reconnects with bounded backoff. It never retries a motion on new sockets.
 

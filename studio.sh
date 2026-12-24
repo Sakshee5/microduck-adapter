@@ -23,25 +23,21 @@ if [[ -z "$adapter_only" && ( ! -f profiles/microduck/$profile.yaml || ! -x .ven
     exit 1
 fi
 
-if [[ "$profile" == soccer ]]; then
-    export GST_PLUGIN_PATH="$HOME/gst-plugins-rs/target/release${GST_PLUGIN_PATH:+:$GST_PLUGIN_PATH}"
-    for element in webrtcsink x264enc nice; do
-        gst-inspect-1.0 "$element" >/dev/null || { echo "Missing GStreamer $element. See README.md." >&2; exit 1; }
-    done
-    export DUCK_SIM_CAMERAS=a DUCK_SIM_DUCKS=1
-    # WSL can advertise an NVENC encoder that rejects webrtcsink's preset.
-    export GST_PLUGIN_FEATURE_RANK="${GST_PLUGIN_FEATURE_RANK:-x264enc:MAX,nvh264enc:NONE}"
-    export OPENBLAS_NUM_THREADS=1
+export GST_PLUGIN_PATH="$HOME/gst-plugins-rs/target/release${GST_PLUGIN_PATH:+:$GST_PLUGIN_PATH}"
+for element in webrtcsink x264enc nice; do
+    gst-inspect-1.0 "$element" >/dev/null || { echo "Missing GStreamer $element. See README.md." >&2; exit 1; }
+done
+export DUCK_SIM_CAMERAS=a DUCK_SIM_DUCKS=1
+# WSL can advertise an NVENC encoder that rejects webrtcsink's preset.
+export GST_PLUGIN_FEATURE_RANK="${GST_PLUGIN_FEATURE_RANK:-x264enc:MAX,nvh264enc:NONE}"
+export OPENBLAS_NUM_THREADS=1
+if [[ "${DUCK_SIM_SCENE:-apartment}" == apartment ]]; then
     DUCK_SIM_SCENE=$("$python" -m microduck_adapter.scene --soccer)
-    export DUCK_SIM_SCENE
-elif [[ "${DUCK_SIM_SCENE:-}" == apartment ]]; then
-    DUCK_SIM_SCENE=$("$python" -m microduck_adapter.scene)
     export DUCK_SIM_SCENE
 fi
 
 # duck-sim up replaces a running simulation. Refuse to take over another session.
-ports=(7801 8764)
-if [[ "$profile" == soccer ]]; then ports+=(7901 8080 8443); fi
+ports=(7801 8764 7901 8080 8443)
 if [[ -z "$adapter_only" ]]; then ports+=(8765); fi
 "$python" - "${ports[@]}" <<'PY'
 import socket
@@ -85,15 +81,17 @@ trap cleanup EXIT
             echo "Native duck calls need a PulseAudio default. On Ubuntu install libasound2-plugins." >&2
         fi
     fi
-    "$sim" up
+    if [[ "$profile" == companion ]]; then
+        "$python" -m microduck_adapter.sim "$sim"
+    else
+        "$sim" up
+    fi
 )
-if [[ "$profile" == soccer ]]; then
-    # duck-sim regenerates this per-duck params file at every start.
-    # robotd hot-reloads [soccer]. Its default socket points at the board.
-    state="${DUCK_SIM_STATE:-$HOME/.cache/duck-sim}"
-    printf '\n[soccer]\nsocket = "%s/duck-a-frame.sock"\nsearch_vyaw = 0.0\nmax_range_m = 1.5\n' \
-        "$state" >> "$state/robotd-duck-a.toml"
-fi
+# duck-sim regenerates this per-duck params file on every start.
+# robotd hot-reloads [soccer]. Its default socket points at the board.
+state="${DUCK_SIM_STATE:-$HOME/.cache/duck-sim}"
+printf '\n[soccer]\nsocket = "%s/duck-a-frame.sock"\nmax_range_m = 1.5\n' \
+    "$state" >> "$state/robotd-duck-a.toml"
 if [[ -n "$adapter_only" ]]; then
     "$python" -m microduck_adapter serve --config "$profile"
     exit

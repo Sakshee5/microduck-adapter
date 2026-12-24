@@ -22,7 +22,9 @@ def main():
     parser.add_argument("--output", help="Manifest file for check")
     args = parser.parse_args()
     soccer = args.config == "soccer"
-    providers = [DuckProvider(soccer=soccer), CameraProvider() if soccer else AudioProvider()]
+    providers = [DuckProvider(soccer=soccer), CameraProvider()]
+    if not soccer:
+        providers.append(AudioProvider())
     if args.command == "check":
         write_manifest(args.output, "microduck", args.config, providers)
         return
