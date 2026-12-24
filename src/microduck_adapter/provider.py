@@ -9,6 +9,7 @@ from .expressions import EXPRESSIONS
 from .ipc import connect
 from .skills import SKILLS
 from .motion import POSTURES, WALK, Motion, OutputGuard, claims
+from .soccer import Soccer
 
 NAMES = ("walk", *POSTURES, *SKILLS, *EXPRESSIONS)
 
@@ -27,10 +28,13 @@ class Session:
         if self.closed or stream != "duck.state":
             raise ValueError("Inactive session or unknown stream")
         stamp, state = self.current().latest()
-        return stamp, {key: state[key] for key in ("policy", "move", "head", "safety", "odom", "loop")}
+        observation = {key: state[key] for key in ("policy", "move", "head", "safety", "odom", "loop")}
+        if self.provider.soccer:
+            observation["soccer"] = state.get("soccer")
+        return stamp, observation
 
     def start(self, name, arguments):
-        if self.closed or name not in NAMES:
+        if self.closed or name not in self.provider.names:
             raise ValueError("Inactive session or unknown operation")
         if self.active and self.active.status == "running":
             raise RuntimeError("Microduck output busy")
@@ -38,12 +42,17 @@ class Session:
         self.provider.guard.confirm_release(robot)
         # Install the guard before dispatch, even if start loses its reply.
         self.provider.guard = OutputGuard()
-        self.active = Motion(robot, name, arguments, guard=self.provider.guard)
+        if name == "play_soccer":
+            self.active = Soccer(robot, arguments, self.provider.guard)
+        else:
+            self.active = Motion(robot, name, arguments, guard=self.provider.guard)
         return self.active
 
 
 class DuckProvider:
-    def __init__(self, *, connection=connect):
+    def __init__(self, *, connection=connect, soccer=False):
+        self.soccer = soccer
+        self.names = ("walk", *POSTURES, "kick_left", "kick_right", "play_soccer") if soccer else NAMES
         self.connection = connection
         self.lock = Lock()
         self.guard = OutputGuard()
@@ -51,7 +60,7 @@ class DuckProvider:
     def describe(self):
         operations = {
             name: {"input": schemas.EMPTY, "output": schemas.PLAYBACK, "claims": claims(name)}
-            for name in NAMES
+            for name in self.names
         }
         operations["walk"].update(input="walk.v1", parameters=WALK)
         return {

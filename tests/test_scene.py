@@ -30,6 +30,17 @@ class SceneTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             scene.body("loose")
 
+    def test_soccer_adds_one_free_ball_at_reset_and_in_every_keyframe(self):
+        layout = b'<mujoco><worldbody><geom type="box" size="1 1 .01"/></worldbody></mujoco>'
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "scene.xml"
+            build_apartment(layout, path, soccer=True)
+            scene = mujoco.MjModel.from_xml_path(str(path))
+        self.assertAlmostEqual(scene.body("soccer_ball").mass[0], .015)
+        self.assertEqual(scene.geom("soccer_ball").size[0], .035)
+        for pose in [scene.qpos0, *scene.key_qpos]:
+            self.assertEqual(pose[-7:].tolist(), [.85, .05, .035, 1, 0, 0, 0])
+
     def test_corrupt_layout_is_never_compiled(self):
         with TemporaryDirectory() as folder, patch.object(Path, "home", return_value=Path(folder)):
             cache = Path(folder) / ".cache/microduck-adapter"

@@ -12,7 +12,7 @@ URL = ("https://raw.githubusercontent.com/pollen-robotics/microduck_rl/"
 DIGEST = "4e6a6f5baf07ab842d9860a2e5baa72f516b864213cecb8184123d17ab23d7de"
 
 
-def build_apartment(layout, output):
+def build_apartment(layout, output, *, soccer=False):
     scene = ET.parse(SCENES / "scene_backlash.xml")
     root = scene.getroot()
     # Use absolute mesh paths because duck-body reads this scene from the cache.
@@ -22,12 +22,37 @@ def build_apartment(layout, output):
     root.remove(include)
     root[:0] = list(robot)
 
-    # Keep the robot's keyframe coordinates unchanged by using only static geometry.
+    # The archived props don't match the size, colour or mass used for soccer.
     room = ET.fromstring(layout)
     world = room.find("worldbody")
     for body in world.findall("body"):
         if body.find("freejoint") is not None:
             world.remove(body)
+    if soccer:
+        # This backlash export renders upright after duck-body's camera fix.
+        # mediad expects the simulated sensor rolled 90 degrees (Zero 3W).
+        root.find(".//camera[@name='head_camera']").set("quat", "0 -1 -1 0")
+        # Keep offscreen frames within the physics budget on WSL software GL.
+        ET.SubElement(root.find("visual"), "quality", offsamples="0")
+        for light in root.iter("light"):
+            light.set("castshadow", "false")
+        for material in room.iter("material"):
+            material.set("reflectance", "0")
+        # duck-body always spawns at (0, 0). Put the open living-room lane
+        # around that origin, away from the office cabinet and stairwell.
+        room_frame = ET.Element("frame", pos="3.25 1.95 0")
+        room_frame.extend(world)
+        world[:] = [room_frame]
+        pos = "0.85 0.05 0.035"
+        ball = ET.SubElement(world, "body", name="soccer_ball", pos=pos)
+        ET.SubElement(ball, "freejoint", name="ball_joint")
+        ET.SubElement(ball, "geom", name="soccer_ball", type="sphere", size="0.035",
+                      mass="0.015", rgba="0.68 0.10 0.98 1", contype="1", conaffinity="1")
+        for key in root.iter("key"):
+            if "qpos" in key.attrib:
+                key.set("qpos", key.get("qpos") + " " + pos + " 1 0 0 0")
+            if "qvel" in key.attrib:
+                key.set("qvel", key.get("qvel") + " 0 0 0 0 0 0")
     for section in root.findall("worldbody"):
         floor = section.find("geom[@name='floor']")
         if floor is not None:
@@ -36,7 +61,7 @@ def build_apartment(layout, output):
     scene.write(output, encoding="utf-8")
 
 
-def apartment():
+def apartment(*, soccer=False):
     cache = Path.home() / ".cache/microduck-adapter"
     cache.mkdir(parents=True, exist_ok=True)
     source = cache / "apartment.xml"
@@ -49,10 +74,14 @@ def apartment():
         raise RuntimeError(f"Apartment checksum mismatch. Check {source}")
     if not source.exists():
         source.write_bytes(data)
-    path = cache / "apartment-backlash.xml"
-    build_apartment(data, path)
+    path = cache / ("apartment-soccer.xml" if soccer else "apartment-backlash.xml")
+    build_apartment(data, path, soccer=soccer)
     return path
 
 
 if __name__ == "__main__":
-    print(apartment())
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--soccer", action="store_true")
+    print(apartment(soccer=parser.parse_args().soccer))

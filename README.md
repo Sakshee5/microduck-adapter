@@ -33,7 +33,41 @@ If you installed the adapter before the move to `src/microduck_adapter/`, refres
 
 The simulator-only install skips the training stack. The adapter uses the upstream joint order and scene files directly. Keep both editable checkouts available. The first launch builds the Rust daemons and downloads the official v12 policies to `~/.cache/duck-sim`. The adapter caches six community ONNX policies in `~/.cache/microduck-adapter` and checks each SHA-256 before registration. The [model list](src/microduck_adapter/skills.py) pins the authors, revisions, commands and timing. The simulator can tip over while reloading policies. The launcher waits for balance before opening Studio.
 
-## Run
+## Camera and automatic soccer
+
+Use the same pinned checkouts as above. The `soccer` profile starts a single simulated
+duck in the living room with a 70 mm, 15 g purple ball. It uses the stock walking and
+kick policies and has no voice session. On Ubuntu 24.04 install the media dependencies
+and build the Rust WebRTC plugin once. Skip the clone if the checkout already exists.
+
+```bash
+sudo apt update
+sudo apt install -y pkg-config libssl-dev libgstreamer1.0-dev \
+  libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev \
+  gstreamer1.0-tools gstreamer1.0-plugins-{base,good,bad,ugly} gstreamer1.0-nice
+export PATH="$HOME/.cargo/bin:$PATH"
+git clone --branch 0.15.3 --depth 1 https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs.git ~/gst-plugins-rs
+(cd ~/gst-plugins-rs && cargo build --release -j 4 -p gst-plugin-webrtc)
+```
+
+In WSL run `bash ~/microduck_adapter/studio.sh soccer --adapter-only`. Once it prints
+`READY microduck/soccer`, run `uv run --locked behaviors serve microduck/soccer` in
+the Windows controller checkout. For an all-Linux setup run
+`bash ~/microduck_adapter/studio.sh soccer` from the controller checkout.
+
+The launcher adds the local plugin directory to `GST_PLUGIN_PATH`, selects the simulated
+camera and points `robotd` at `duck-a-frame.sock`. The camera provider publishes upright
+BGR frames for Studio and native ball sightings for the encounter detector. Camera
+startup failures are logged in `~/.cache/duck-sim/duck-a-media.log`. Use
+`DUCK_SIM_VIEWER=0` to keep only the Studio view if the physics loop falls behind.
+
+The controller starts a game automatically on a sustained sighting. The adapter
+switches autonomous soccer off after one kick, on cancellation, lost tracking, stale
+telemetry, missed polling, displacement over 1.25 m or a 20 second timeout. A kick
+attempt does not confirm contact. Supervise play in the open area because soccer has
+no obstacle avoidance. Restart the launcher to reset the ball.
+
+## Run the voice companion
 
 Set `OPENAI_API_KEY` in the controller environment or its local `.env` file. Select the laptop microphone and speakers in PulseAudio. The companion profile starts `voice_session_live` automatically and streams the default microphone to OpenAI. API charges can apply. Closing Studio leaves voice running. Stop the launcher with Ctrl+C to release audio.
 
