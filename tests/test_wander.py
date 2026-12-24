@@ -6,6 +6,7 @@ import tomllib
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
+from microduck_adapter.depth import Depth
 from microduck_adapter.motion import OutputGuard
 from microduck_adapter.sim import MODELS, policy_config
 from microduck_adapter.wander import Wander, clearance
@@ -24,8 +25,9 @@ class WanderTests(TestCase):
             "policy": "walk", "odom": self.odom,
             "safety": {"fallen": False, "limp": False, "picked_up": False},
         }
-        with patch("microduck_adapter.wander.Thread"):
-            self.wander = Wander(self.robot, {}, OutputGuard())
+        self.depth = Depth()
+        self.depth.worker = Mock()
+        self.wander = Wander(self.robot, {}, OutputGuard(), self.depth)
         self.addCleanup(self.wander.cancel)
 
     def test_wait_for_distinct_clear_frames_then_turn_after_short_leg(self):
@@ -52,16 +54,44 @@ class WanderTests(TestCase):
         self.assertFalse(clearance(frame)[0])
 
     def test_stale_depth_stops_motion(self):
-        self.wander.frame = depth()
-        self.wander.frame["t_ns"] -= 1e9
-        with self.assertRaisesRegex(RuntimeError, "fresh depth"):
+        self.depth.frame = depth()
+        self.depth.frame["t_ns"] -= 1e9
+        with self.assertRaisesRegex(RuntimeError, "Stale depth"):
             self.wander.poll()
         self.robot.command.assert_called_with("stop")
-        self.assertTrue(self.wander.closed.is_set())
+        self.assertFalse(self.depth.closed.is_set())
 
-    def test_cancel_stops_motion_and_receiver(self):
+    def test_blockage_sweeps_consistently_then_stops(self):
+        frame = depth()
+        frame["distance_mm"][18] = 220
+        self.assertEqual(self.wander.steer(self.odom, frame), (0, -.75))
+        self.odom["yaw"] = -1.2
+        self.assertEqual(self.wander.steer(self.odom, frame), (0, 0))
+        frame["distance_mm"][18] = 1200
+        frame["distance_mm"][21] = 220
+        self.assertEqual(self.wander.steer(self.odom, frame), (0, -.75))
+        self.wander.start -= 21
+        self.depth.frame = frame
+        with self.assertRaisesRegex(RuntimeError, "no forward progress"):
+            self.wander.poll()
+        self.robot.command.assert_called_with("stop")
+
+    def test_progress_refreshes_budget_and_allows_a_new_scan(self):
+        frame = depth()
+        for i in range(3):
+            frame["seq"] = i
+            self.wander.steer(self.odom, frame)
+        self.wander.elapsed = 3
+        self.odom["position"][0] = .12
+        self.wander.steer(self.odom, frame)
+        self.assertEqual(self.wander.progress_at, 3)
+        self.wander.elapsed = 21
+        self.wander.steer(self.odom, frame)
+        self.assertEqual(self.wander.progress_at, 3)
+
+    def test_cancel_stops_motion_but_preserves_shared_depth(self):
         self.wander.cancel()
-        self.assertTrue(self.wander.closed.is_set())
+        self.assertFalse(self.depth.closed.is_set())
         self.robot.command.assert_called_with("stop")
 
 

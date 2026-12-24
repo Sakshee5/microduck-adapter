@@ -1,15 +1,9 @@
 """Short local excursions using odometry and the simulated head range sensor."""
 
-import json
 import random
 from math import atan2, cos, hypot, sin
-from threading import Event, Thread
-from time import monotonic
 
-from .ipc import SIM_SOCKET, channel, send
 from .motion import Motion
-
-TOF_SOCKET = SIM_SOCKET.with_name("duck-a-tof.sock")
 
 
 def clearance(frame):
@@ -36,42 +30,30 @@ def clearance(frame):
 
 
 class Wander(Motion):
-    def __init__(self, robot, arguments, guard):
+    def __init__(self, robot, arguments, guard, depth):
         super().__init__(robot, "wander", arguments, guard=guard)
-        self.closed = Event()
-        self.frame = self.failure = None
+        self.depth = depth
+        self.scan_side = None
+        self.progress_at = 0
+        self.progress_from = None
         self.heading = None
         self.origin = None
         self.deadline = 0
         self.last_frame = None
         self.clear_count = 0
-        Thread(target=self.receive, daemon=True).start()
-
-    def receive(self):
-        try:
-            with channel(TOF_SOCKET) as stream:
-                send(stream, "tof.stream", {})
-                while not self.closed.is_set():
-                    event = json.loads(stream.readline())
-                    if event["method"] == "tof.frame":
-                        self.frame = event["params"]
-        except Exception as exc:
-            self.failure = exc
 
     def release(self):
-        self.closed.set()
         self.guard.stop(self.robot)
 
     def advance(self):
         self.elapsed = self.clock() - self.start
         state = self.checked_posture()
-        if self.failure is not None:
-            raise RuntimeError(f"Wander lost depth: {self.failure}")
-        frame = self.frame
-        if frame is None and self.elapsed < 1:
+        sample = self.depth.latest()
+        if sample is None:
+            if self.elapsed >= 1:
+                raise RuntimeError("Wander needs fresh depth")
             return
-        if frame is None or not 0 <= monotonic() - frame["t_ns"] / 1e9 < 0.35:
-            raise RuntimeError("Wander needs fresh depth")
+        _, frame = sample
         if self.elapsed < self.next_send:
             return
         self.next_send = self.elapsed + 0.04
@@ -82,24 +64,38 @@ class Wander(Motion):
     def steer(self, odom, frame):
         x, y = odom["position"][:2]
         yaw = odom["yaw"]
+        # Count progress along a walking leg, never incidental drift in a turn.
+        if self.origin is not None and hypot(x - self.progress_from[0], y - self.progress_from[1]) >= .08:
+            self.progress_from = x, y
+            self.progress_at = self.elapsed
+            self.scan_side = None
+        if self.elapsed - self.progress_at >= 20:
+            raise RuntimeError("Wander blocked: no forward progress for 20 seconds")
         clear, side = clearance(frame)
         if self.last_frame != frame["seq"]:
             self.last_frame = frame["seq"]
             self.clear_count = self.clear_count + 1 if clear else 0
         if self.heading is None:
             if not clear:
-                self.turn(yaw + side * random.uniform(0.8, 1.6))
+                # Keep sweeping the same way through a dead end. Re-evaluating
+                # the clearer side on each turn can oscillate between two walls.
+                self.scan_side = self.scan_side or side
+                self.turn(yaw + self.scan_side * 1.2)
             elif self.clear_count < 3:
                 return 0, 0
             else:
                 if self.origin is None:
-                    self.origin = x, y
+                    self.origin = self.progress_from = x, y
                     self.distance = random.uniform(0.35, 0.75)
                     self.deadline = self.elapsed + 5
                 if (self.elapsed < self.deadline
                         and hypot(x - self.origin[0], y - self.origin[1]) < self.distance):
                     return 0.18, 0
-                self.turn(yaw + random.choice((-1, 1)) * random.uniform(0.6, 1.8))
+                if self.elapsed >= self.deadline:
+                    self.scan_side = self.scan_side or side
+                    self.turn(yaw + self.scan_side * 1.2)
+                else:
+                    self.turn(yaw + random.choice((-1, 1)) * random.uniform(0.6, 1.8))
         error = atan2(sin(self.heading - yaw), cos(self.heading - yaw))
         if abs(error) < 0.15 or self.elapsed >= self.deadline:
             self.heading = None

@@ -35,6 +35,10 @@ The simulator-only install skips the training stack. The adapter uses the upstre
 
 ## Camera and automatic soccer
 
+The MuJoCo viewer opens above the living room. Studio shows the simulated head camera, so the view can move even while the feet stay still. Both views use the same simulation.
+
+Companion exposes the head-mounted time-of-flight sensor as `duck.depth` (`tof-grid.v1`). Each reading contains `seq`, `t_ns`, `rows`, `cols`, and 64 row-major values each in `distance_mm` and `status`. Row zero is at the top and column zero on the left. The 8×8 grid has its own field of view and timestamps. It is independent of `camera.rgb`. Motion requires fresh readings and stops on sensor loss.
+
 Both profiles start the simulated duck in the living room with a 70 mm, 15 g purple ball. Use `companion` for voice, expressions, Wander and automatic play. The smaller `soccer` profile runs the camera and stock motion policies without voice or an API key. On Ubuntu 24.04 install the media dependencies and build the Rust WebRTC plugin once. Skip the clone if the checkout already exists.
 
 ```bash
@@ -62,7 +66,7 @@ After 0.35 seconds of visibility, the controller starts an ongoing game. Pollen'
 
 The adapter disables autonomous soccer on cancellation, lost camera observations, stale telemetry, missed polling or an approach exceeding 1.25 m of displacement or 20 seconds. A kick attempt does not confirm contact. Supervise play because soccer has no obstacle avoidance. Restart the launcher to reset the ball.
 
-In Companion, request Wander by voice or Studio. It picks short legs and turns locally using odometry and the simulated 8×8 ToF stream. It yields to foreground movements and resumes when standing and free. Cancel Wander separately to end exploration. This is local steering with limited visibility. It cannot plan paths through rooms or guarantee avoiding obstacles or stairs.
+In Companion, request Wander by voice or Studio. It walks short stretches and turns locally using odometry and the shared `duck.depth` stream. When blocked, it keeps turning in one direction to avoid alternating between obstacles. It stops with a failure after 20 seconds without forward progress. It yields to foreground movements and resumes when standing and free. Cancel Wander separately to end exploration. This is local steering with limited visibility. It cannot plan paths through rooms or guarantee avoiding obstacles or stairs.
 
 ## Run the voice companion
 

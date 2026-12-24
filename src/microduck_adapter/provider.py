@@ -5,6 +5,7 @@ from threading import Lock
 
 from behavior_adapter import schemas
 
+from .depth import Depth
 from .expressions import EXPRESSIONS
 from .ipc import connect
 from .skills import SKILLS
@@ -23,9 +24,15 @@ class Session:
         self.provider = provider
         self.current = current
         self.active = None
+        self.depth = Depth() if "wander" in provider.names else None
         self.closed = False
 
     def latest(self, stream):
+        if not self.closed and stream == "duck.depth" and self.depth is not None:
+            sample = self.depth.latest(timeout=1)
+            if sample is None:
+                raise RuntimeError("Waiting for depth")
+            return sample
         if self.closed or stream != "duck.state":
             raise ValueError("Inactive session or unknown stream")
         stamp, state = self.current().latest()
@@ -45,7 +52,7 @@ class Session:
         if name == "play_soccer":
             self.active = Soccer(robot, arguments, self.provider.guard)
         elif name == "wander":
-            self.active = Wander(robot, arguments, self.provider.guard)
+            self.active = Wander(robot, arguments, self.provider.guard, self.depth)
         else:
             self.active = Motion(robot, name, arguments, guard=self.provider.guard)
         return self.active
@@ -64,12 +71,14 @@ class DuckProvider:
             for name in self.names
         }
         operations["walk"].update(input="walk.v1", parameters=WALK)
+        streams = {"duck.state": {"output": "microduck-state.v1", "role": "state",
+                                  "required_for_actions": True, "claims": {"duck.state": "read"}}}
+        if "wander" in self.names:
+            streams["duck.depth"] = {"output": "tof-grid.v1", "claims": {"duck.depth": "read"}}
         return {
             "version": 1, "robot_id": "microduck", "provider": "duck",
-            "resources": ["duck.head", "duck.legs", "audio.output", "duck.state"],
-            "streams": {"duck.state": {"output": "microduck-state.v1", "role": "state",
-                                       "required_for_actions": True,
-                                       "claims": {"duck.state": "read"}}},
+            "resources": ["duck.head", "duck.legs", "audio.output", *streams],
+            "streams": streams,
             "operations": operations,
         }
 
@@ -84,7 +93,11 @@ class DuckProvider:
                     yield session
                 finally:
                     session.closed = True
-                    if session.active and session.active.status == "running" and not session.active.committed:
-                        session.active.cancel()
+                    try:
+                        if session.active and session.active.status == "running" and not session.active.committed:
+                            session.active.cancel()
+                    finally:
+                        if session.depth is not None:
+                            session.depth.close()
         finally:
             self.lock.release()

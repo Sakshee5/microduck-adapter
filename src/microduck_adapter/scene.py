@@ -29,9 +29,18 @@ def build_apartment(layout, output, *, soccer=False):
         if body.find("freejoint") is not None:
             world.remove(body)
     if soccer:
+        # The archived localization landmarks are non-colliding props.
+        # MuJoCo depth rays still hit them, including a 40 cm sphere by spawn.
+        for geom in world.findall("geom"):
+            if geom.get("name", "").startswith("lm_") and geom.get("contype") == geom.get("conaffinity") == "0":
+                world.remove(geom)
         # This backlash export renders upright after duck-body's camera fix.
         # mediad expects the simulated sensor rolled 90 degrees (Zero 3W).
         root.find(".//camera[@name='head_camera']").set("quat", "0 -1 -1 0")
+        # Frame the duck and ball from above the living room. MuJoCo's
+        # auto-fit centers the whole apartment behind the exterior wall.
+        ET.SubElement(root, "statistic", center="0.4 0 0.1", extent="1.7")
+        root.find("visual/global").attrib.update(azimuth="75", elevation="-72")
         # Keep offscreen frames within the physics budget on WSL software GL.
         ET.SubElement(root.find("visual"), "quality", offsamples="0")
         for light in root.iter("light"):
