@@ -2,13 +2,15 @@
 
 import json
 import logging
+import os
 import socket
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Event, Thread
 from time import monotonic
 
-SIM_SOCKET = Path.home() / ".cache/duck-sim/duck-a.sock"
+SIM_SOCKET = Path(os.environ.get("DUCK_SIM_STATE") or Path.home() / ".cache/duck-sim") / "duck-a.sock"
+MEDIA_SOCKET = SIM_SOCKET.with_name("duck-a-frame.sock")
 
 
 @contextmanager

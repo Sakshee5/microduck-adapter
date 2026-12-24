@@ -33,7 +33,42 @@ If you installed the adapter before the move to `src/microduck_adapter/`, refres
 
 The simulator-only install skips the training stack. The adapter uses the upstream joint order and scene files directly. Keep both editable checkouts available. The first launch builds the Rust daemons and downloads the official v12 policies to `~/.cache/duck-sim`. The adapter caches six community ONNX policies in `~/.cache/microduck-adapter` and checks each SHA-256 before registration. The [model list](src/microduck_adapter/skills.py) pins the authors, revisions, commands and timing. The simulator can tip over while reloading policies. The launcher waits for balance before opening Studio.
 
-## Run
+## Camera and automatic soccer
+
+The MuJoCo viewer opens above the living room. Studio shows the simulated head camera, so the view can move even while the feet stay still. Both views use the same simulation.
+
+Companion exposes the head-mounted time-of-flight sensor as `duck.depth` (`tof-grid.v1`). Each reading contains `seq`, `t_ns`, `rows`, `cols`, and 64 row-major values each in `distance_mm` and `status`. Row zero is at the top and column zero on the left. The 8×8 grid has its own field of view and timestamps. It is independent of `camera.rgb`. Motion requires fresh readings and stops on sensor loss.
+
+Both profiles start the simulated duck in the living room with a 70 mm, 15 g purple ball. Use `companion` for voice, expressions, Wander and automatic play. The smaller `soccer` profile runs the camera and stock motion policies without voice or an API key. On Ubuntu 24.04 install the media dependencies and build the Rust WebRTC plugin once. Skip the clone if the checkout already exists.
+
+```bash
+sudo apt update
+sudo apt install -y pkg-config libssl-dev libgstreamer1.0-dev \
+  libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev \
+  gstreamer1.0-tools gstreamer1.0-plugins-{base,good,bad,ugly} gstreamer1.0-nice
+export PATH="$HOME/.cargo/bin:$PATH"
+git clone --branch 0.15.3 --depth 1 https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs.git ~/gst-plugins-rs
+(cd ~/gst-plugins-rs && cargo build --release -j 4 -p gst-plugin-webrtc)
+```
+
+In WSL run `bash ~/microduck_adapter/studio.sh soccer --adapter-only`. Once it prints
+`READY microduck/soccer`, run `uv run --locked behaviors serve microduck/soccer` in
+the Windows controller checkout. For an all-Linux setup run
+`bash ~/microduck_adapter/studio.sh soccer` from the controller checkout.
+
+The launcher adds the local plugin directory to `GST_PLUGIN_PATH`, selects the simulated
+camera and points `robotd` at `duck-a-frame.sock`. The camera provider publishes upright
+BGR frames for Studio and native ball sightings for the encounter detector. Camera
+startup failures are logged in `~/.cache/duck-sim/duck-a-media.log`. Use
+`DUCK_SIM_VIEWER=0` to keep only the Studio view if the physics loop falls behind.
+
+After 0.35 seconds of visibility, the controller starts an ongoing game. Pollen's soccer mode approaches, kicks and searches for the ball again. Cancel the run in Studio or ask Companion to stop soccer. A committed kick finishes first. Automatic play rearms after three seconds of observed absence following the game. Request Play soccer to start sooner with the ball in view.
+
+The adapter disables autonomous soccer on cancellation, lost camera observations, stale telemetry, missed polling or an approach exceeding 1.25 m of displacement or 20 seconds. A kick attempt does not confirm contact. Supervise play because soccer has no obstacle avoidance. Restart the launcher to reset the ball.
+
+In Companion, request Wander by voice or Studio. It walks short stretches and turns locally using odometry and the shared `duck.depth` stream. When blocked, it keeps turning in one direction to avoid alternating between obstacles. It stops with a failure after 20 seconds without forward progress. It yields to foreground movements and resumes when standing and free. Cancel Wander separately to end exploration. This is local steering with limited visibility. It cannot plan paths through rooms or guarantee avoiding obstacles or stairs.
+
+## Run the voice companion
 
 Set `OPENAI_API_KEY` in the controller environment or its local `.env` file. Select the laptop microphone and speakers in PulseAudio. The companion profile starts `voice_session_live` automatically and streams the default microphone to OpenAI. API charges can apply. Closing Studio leaves voice running. Stop the launcher with Ctrl+C to release audio.
 
@@ -51,7 +86,7 @@ Leave the process running after `READY microduck/companion`. In PowerShell, from
 uv run --locked behaviors serve microduck/companion
 ```
 
-Open [Studio](http://127.0.0.1:8765/) once the controller is ready. The Windows controller connects to the WSL adapter on localhost port 8764. WSLg displays the native window and supplies PulseAudio. Stop the controller with Ctrl+C before stopping the WSL launcher. To use the apartment, prefix the WSL command with `DUCK_SIM_SCENE=apartment`.
+Open [Studio](http://127.0.0.1:8765/) once the controller is ready. The Windows controller connects to the WSL adapter on localhost port 8764. WSLg displays the native window and supplies PulseAudio. Stop the controller with Ctrl+C before stopping the WSL launcher.
 
 ### All services on Linux
 
@@ -73,7 +108,7 @@ The [laptop provider](src/microduck_adapter/audio.py) uses the same 24 kHz Pulse
 
 ### Scene and telemetry
 
-Run `DUCK_SIM_SCENE=apartment bash "$adapter/studio.sh"` from the controller checkout to use the furnished world. Leave the variable unset for the flat training floor. The launcher checks the SHA-256 of [Pollen's archived layout](https://github.com/pollen-robotics/microduck_rl/blob/96a6d9b4b4947d7d96ab5957dfef2029bbb77a73/src/mjlab_microduck/robot/microduck/apartment.xml) before creating a combined XML in the adapter cache. It uses the current backlash robot and keyframes, replaces the flat ground with the apartment floors and excludes movable props that the body socket cannot report.
+The furnished apartment with a ball is the default. Use `DUCK_SIM_SCENE=backlash` for the flat training floor. The launcher checks the SHA-256 of [Pollen's archived layout](https://github.com/pollen-robotics/microduck_rl/blob/96a6d9b4b4947d7d96ab5957dfef2029bbb77a73/src/mjlab_microduck/robot/microduck/apartment.xml) before combining its static geometry with the current backlash robot and the soccer ball.
 
 The native MuJoCo window opens by default for both launch modes. Set `DUCK_SIM_VIEWER=0` for a headless run. Closing the native window ends the simulated body. A moving image can show autonomous balance and idle head movements even during telemetry loss. The adapter invalidates the failed session, logs the cause and reconnects with bounded backoff. It never retries a motion on new sockets.
 
