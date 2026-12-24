@@ -2,8 +2,8 @@
 # The controller can run separately, for example in Windows with this script in WSL.
 set -euo pipefail
 profile=${1-companion}
-if [[ $# -gt 2 || ! "$profile" =~ ^(companion|soccer)$ || ( $# -eq 2 && "$2" != --adapter-only ) ]]; then
-    echo "Usage: studio.sh [companion|soccer [--adapter-only]]" >&2
+if [[ $# -gt 2 || "$profile" != companion || ( $# -eq 2 && "$2" != --adapter-only ) ]]; then
+    echo "Usage: studio.sh [companion [--adapter-only]]" >&2
     exit 1
 fi
 adapter_only=${2:-}
@@ -63,7 +63,7 @@ cleanup() {
 }
 if [[ -n "$adapter_only" ]]; then
     echo "Starting simulator and adapter only. After READY, start the controller separately."
-elif [[ "$profile" == companion ]]; then
+else
     echo "Microduck companion starts voice and streams microphone audio to OpenAI. Press Ctrl+C to stop."
 fi
 trap cleanup EXIT
@@ -81,11 +81,7 @@ trap cleanup EXIT
             echo "Native duck calls need a PulseAudio default. On Ubuntu install libasound2-plugins." >&2
         fi
     fi
-    if [[ "$profile" == companion ]]; then
-        "$python" -m microduck_adapter.sim "$sim"
-    else
-        "$sim" up
-    fi
+    "$python" -m microduck_adapter.sim "$sim"
 )
 # duck-sim regenerates this per-duck params file on every start.
 # robotd hot-reloads [soccer]. Its default socket points at the board.
@@ -93,10 +89,10 @@ state="${DUCK_SIM_STATE:-$HOME/.cache/duck-sim}"
 printf '\n[soccer]\nsocket = "%s/duck-a-frame.sock"\nmax_range_m = 1.5\n' \
     "$state" >> "$state/robotd-duck-a.toml"
 if [[ -n "$adapter_only" ]]; then
-    "$python" -m microduck_adapter serve --config "$profile"
+    "$python" -m microduck_adapter serve
     exit
 fi
-"$python" -m microduck_adapter serve --config "$profile" &
+"$python" -m microduck_adapter serve &
 bridge=$!
 for attempt in {1..1500}; do
     kill -0 "$bridge" 2>/dev/null || exit 1

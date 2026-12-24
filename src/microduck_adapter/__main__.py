@@ -17,24 +17,19 @@ class SimulatorServer(RobotServer):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("serve", "check"))
-    parser.add_argument("--config", choices=("companion", "soccer"), default="companion")
     parser.add_argument("--port", type=int, default=8764)
     parser.add_argument("--output", help="Manifest file for check")
     args = parser.parse_args()
-    soccer = args.config == "soccer"
-    providers = [DuckProvider(soccer=soccer), CameraProvider()]
-    if not soccer:
-        providers.append(AudioProvider())
+    providers = [DuckProvider(), CameraProvider(), AudioProvider()]
     if args.command == "check":
-        write_manifest(args.output, "microduck", args.config, providers)
+        write_manifest(args.output, "microduck", "companion", providers)
         return
     from .skills import prepare
 
-    if not soccer:
-        prepare()
+    prepare()
 
-    with SimulatorServer("microduck", providers, port=args.port, config=args.config) as server:
-        print(f"READY microduck/{args.config} on {server.server_address}", flush=True)
+    with SimulatorServer("microduck", providers, port=args.port, config="companion") as server:
+        print(f"READY microduck/companion on {server.server_address}", flush=True)
         server.serve_forever()
 
 

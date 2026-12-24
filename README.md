@@ -39,7 +39,7 @@ The MuJoCo viewer opens above the living room. Studio shows the simulated head c
 
 Companion exposes the head-mounted time-of-flight sensor as `duck.depth` (`tof-grid.v1`). Each reading contains `seq`, `t_ns`, `rows`, `cols`, and 64 row-major values each in `distance_mm` and `status`. Row zero is at the top and column zero on the left. The 8×8 grid has its own field of view and timestamps. It is independent of `camera.rgb`. Motion requires fresh readings and stops on sensor loss.
 
-Both profiles start the simulated duck in the living room with a 70 mm, 15 g purple ball. Use `companion` for voice, expressions, Wander and automatic play. The smaller `soccer` profile runs the camera and stock motion policies without voice or an API key. On Ubuntu 24.04 install the media dependencies and build the Rust WebRTC plugin once. Skip the clone if the checkout already exists.
+Companion starts the simulated duck in the living room with a 70 mm, 15 g purple ball. It combines voice, expressions, Wander and automatic play. On Ubuntu 24.04 install the media dependencies and build the Rust WebRTC plugin once. Skip the clone if the checkout already exists.
 
 ```bash
 sudo apt update
@@ -51,10 +51,7 @@ git clone --branch 0.15.3 --depth 1 https://gitlab.freedesktop.org/gstreamer/gst
 (cd ~/gst-plugins-rs && cargo build --release -j 4 -p gst-plugin-webrtc)
 ```
 
-In WSL run `bash ~/microduck_adapter/studio.sh soccer --adapter-only`. Once it prints
-`READY microduck/soccer`, run `uv run --locked behaviors serve microduck/soccer` in
-the Windows controller checkout. For an all-Linux setup run
-`bash ~/microduck_adapter/studio.sh soccer` from the controller checkout.
+Follow the [Companion launch instructions](#run-the-voice-companion) below for WSL or Linux.
 
 The launcher adds the local plugin directory to `GST_PLUGIN_PATH`, selects the simulated
 camera and points `robotd` at `duck-a-frame.sock`. The camera provider publishes upright
@@ -62,7 +59,7 @@ BGR frames for Studio and native ball sightings for the encounter detector. Came
 startup failures are logged in `~/.cache/duck-sim/duck-a-media.log`. Use
 `DUCK_SIM_VIEWER=0` to keep only the Studio view if the physics loop falls behind.
 
-After 0.35 seconds of visibility, the controller starts an ongoing game. Pollen's soccer mode approaches, kicks and searches for the ball again. Cancel the run in Studio or ask Companion to stop soccer. A committed kick finishes first. Automatic play rearms after three seconds of observed absence following the game. Request Play soccer to start sooner with the ball in view.
+After 0.35 seconds of visibility, Companion can choose to play based on its drives and cooldowns. Pollen's soccer mode approaches, kicks and searches for the ball again. Cancel the run in Studio or ask Companion to stop soccer. A committed kick finishes first. The detector rearms after three seconds of observed absence following the game. A human cancellation also suppresses automatic play for five minutes. Request Play soccer to start sooner with the ball in view.
 
 The adapter disables autonomous soccer on cancellation, lost camera observations, stale telemetry, missed polling or an approach exceeding 1.25 m of displacement or 20 seconds. A kick attempt does not confirm contact. Supervise play because soccer has no obstacle avoidance. Restart the launcher to reset the ball.
 

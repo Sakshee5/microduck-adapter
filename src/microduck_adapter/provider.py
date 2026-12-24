@@ -24,11 +24,11 @@ class Session:
         self.provider = provider
         self.current = current
         self.active = None
-        self.depth = Depth() if "wander" in provider.names else None
+        self.depth = Depth()
         self.closed = False
 
     def latest(self, stream):
-        if not self.closed and stream == "duck.depth" and self.depth is not None:
+        if not self.closed and stream == "duck.depth":
             sample = self.depth.latest(timeout=1)
             if sample is None:
                 raise RuntimeError("Waiting for depth")
@@ -41,7 +41,7 @@ class Session:
         return stamp, observation
 
     def start(self, name, arguments):
-        if self.closed or name not in self.provider.names:
+        if self.closed or name not in NAMES:
             raise ValueError("Inactive session or unknown operation")
         if self.active and self.active.status == "running":
             raise RuntimeError("Microduck output busy")
@@ -59,8 +59,7 @@ class Session:
 
 
 class DuckProvider:
-    def __init__(self, *, connection=connect, soccer=False):
-        self.names = ("walk", *POSTURES, "kick_left", "kick_right", "play_soccer") if soccer else NAMES
+    def __init__(self, *, connection=connect):
         self.connection = connection
         self.lock = Lock()
         self.guard = OutputGuard()
@@ -68,13 +67,14 @@ class DuckProvider:
     def describe(self):
         operations = {
             name: {"input": schemas.EMPTY, "output": schemas.PLAYBACK, "claims": claims(name)}
-            for name in self.names
+            for name in NAMES
         }
         operations["walk"].update(input="walk.v1", parameters=WALK)
-        streams = {"duck.state": {"output": "microduck-state.v1", "role": "state",
-                                  "required_for_actions": True, "claims": {"duck.state": "read"}}}
-        if "wander" in self.names:
-            streams["duck.depth"] = {"output": "tof-grid.v1", "claims": {"duck.depth": "read"}}
+        streams = {
+            "duck.state": {"output": "microduck-state.v1", "role": "state",
+                           "required_for_actions": True, "claims": {"duck.state": "read"}},
+            "duck.depth": {"output": "tof-grid.v1", "claims": {"duck.depth": "read"}},
+        }
         return {
             "version": 1, "robot_id": "microduck", "provider": "duck",
             "resources": ["duck.head", "duck.legs", "audio.output", *streams],
@@ -97,7 +97,6 @@ class DuckProvider:
                         if session.active and session.active.status == "running" and not session.active.committed:
                             session.active.cancel()
                     finally:
-                        if session.depth is not None:
-                            session.depth.close()
+                        session.depth.close()
         finally:
             self.lock.release()
